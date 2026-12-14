@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "syncpulse-connector"
+version = "0.1.0"
+description = "SyncPulse Connector (SyncPulse Agency Edition, by Obsidio Labs): self-hosted; reads the Obsidio detection feed (protocol v3) and switches ad-platform entities locally"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Elastic-2.0"
+license-files = ["LICENSE"]
+
+dependencies = [
+    "websockets>=12.0",
+    "httpx>=0.27",
+    "pydantic>=2.6",
+    "pydantic-settings>=2.2",
+    "cryptography>=42.0",
+    # Local setup/monitoring UI. Core deps — the UI is how a fresh install is
+    # configured, so it must be present even before any credentials exist. Server-rendered
+    # Jinja2 + vendored HTMX (no npm/build step); python-multipart is required by Starlette
+    # for HTML form parsing. The admin password hash reuses `cryptography` (scrypt) — no
+    # extra hashing dependency.
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    # IANA tz database for zoneinfo. The local UI renders all timestamps in Romania time
+    # (Europe/Bucharest) as a DISPLAY transformation only (internal logic stays UTC). Windows
+    # and slim Docker images don't ship the system tz database, so ZoneInfo("Europe/Bucharest")
+    # would fail without this — it makes the display tz available everywhere the agent runs.
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.3",
+]
+# Real platform SDKs. Kept out of the core deps so the test suite (which mocks the
+# library) and a DRY_RUN-only deployment don't have to install them.
+# google-ads >= 30 ships Google Ads API v23; the connector pins version="v23"
+# explicitly. The exact package pin comes with the lock file.
+connectors = [
+    "google-ads>=30.0",
+]
+
+[project.scripts]
+syncpulse-connector = "agent.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["agent"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+# An e2e/ folder holds a manual end-to-end harness, run by hand; it is never collected.
+norecursedirs = [".*", "*.egg", "build", "dist", "venv", "node_modules", "e2e"]

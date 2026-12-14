@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Reports · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+<div class="panel">
+  <p class="muted small m0">Triggered vs untriggered performance per SyncPulse campaign and
+  platform, from the daily metrics this connector collected (stored encrypted on this machine).
+  Uplift compares the triggered entities' rate with the untriggered entities' rate:
+  (triggered − untriggered) ÷ untriggered × 100, over every stored day. Days on which an entity
+  was added, removed or changed role are left out. "—" means there is nothing to divide by.</p>
+</div>
+{% if not running %}
+<div class="banner warn">The connector runtime is not running, so reports are not available.</div>
+{% elif not items %}
+<div class="panel"><p class="muted">No campaigns yet.</p></div>
+{% else %}
+<div class="panel">
+  <table id="reports-list">
+    <tr><th>Campaign</th><th>Platform</th><th>Currency</th><th>Triggered entity-days</th><th>Untriggered entity-days</th><th>CTR uplift</th><th>Engagement rate uplift</th><th>View rate uplift</th><th>Notes</th></tr>
+    {% for item in items %}
+    {% set rep = item.report %}
+    {% set name = item.campaign.campaign_name if item.campaign else item.campaign_ref %}
+    {% if not rep.sections %}
+    <tr data-campaign="{{ item.campaign_ref }}">
+      <td><a href="/reports/{{ item.campaign_ref }}">{{ name }}</a></td>
+      <td colspan="8" class="muted small">not mapped: no metrics are collected</td>
+    </tr>
+    {% endif %}
+    {% for s in rep.sections %}
+    {% set r = s.report %}
+    <tr data-campaign="{{ item.campaign_ref }}" data-platform="{{ s.platform }}">
+      <td>{% if loop.first %}<a href="/reports/{{ item.campaign_ref }}">{{ name }}</a>{% endif %}</td>
+      <td>{{ platform_labels.get(s.platform, s.platform) }}</td>
+      <td class="small">{% for c in r.currencies %}{{ c or "unknown" }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">—</span>{% endfor %}</td>
+      <td>{{ r.totals.triggered.all.entity_days }}</td>
+      <td>{{ r.totals.untriggered.all.entity_days }}</td>
+      <td data-uplift="ctr">{{ r.uplift.ctr | uplift }}</td>
+      <td data-uplift="engagement_rate">{{ r.uplift.engagement_rate | uplift }}</td>
+      <td data-uplift="view_rate">{{ r.uplift.view_rate | uplift }}</td>
+      <td class="small">
+        {% if r.unreadable_entity_days %}<span class="tag warn">{{ r.unreadable_entity_days }} unreadable</span>{% endif %}
+        {% if r.changed_entity_days %}<span class="tag">{{ r.changed_entity_days }} change-day rows left out</span>{% endif %}
+        {% if not r.has_data %}<span class="muted">no metrics yet</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

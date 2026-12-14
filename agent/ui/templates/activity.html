@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Activity · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Activity log</h1>
+<p class="muted small mt0">Everything the connector received, decided and did: every feed frame,
+  every platform call (reads included), every engine decision, every operator action and feed
+  state change. It is stored in <code>connector.db</code>, kept with no time limit, and each row
+  is chained to the one before it by a hash, so an edited or removed row shows up in the
+  integrity check. Times are Romania time.</p>
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+{% if verify %}<div class="banner {{ 'ok' if verify.ok else 'error' }}" id="verify-result">{{ verify.describe() }}</div>{% endif %}
+{% if not running %}
+<p class="muted">The connector runtime is not running, so the log cannot be read yet.</p>
+{% else %}
+<form method="get" action="/activity" class="filters" id="activity-filter">
+  <label for="f-from">From</label>
+  <input type="date" id="f-from" name="from" value="{{ form.from }}">
+  <label for="f-to">To</label>
+  <input type="date" id="f-to" name="to" value="{{ form.to }}">
+  <label for="f-campaign">Campaign</label>
+  <select id="f-campaign" name="campaign">
+    <option value="">All</option>
+    {% for ref, name in names.items() %}
+    <option value="{{ ref }}" {% if form.campaign == ref %}selected{% endif %}>{{ name or ref }}</option>
+    {% endfor %}
+  </select>
+  <label for="f-platform">Platform</label>
+  <select id="f-platform" name="platform">
+    <option value="">All</option>
+    {% for p in platforms %}
+    <option value="{{ p }}" {% if form.platform == p %}selected{% endif %}>{{ platform_labels.get(p, p) }}</option>
+    {% endfor %}
+  </select>
+  <label for="f-kind">Kind</label>
+  <select id="f-kind" name="kind">
+    <option value="">All</option>
+    {% for k in kinds %}
+    <option value="{{ k }}" {% if form.kind == k %}selected{% endif %}>{{ k }}{% if k == "report_query" %} (DV360 report queries, not campaign changes){% endif %}</option>
+    {% endfor %}
+  </select>
+  <label class="check"><input type="checkbox" name="mutating" value="1" {% if form.mutating %}checked{% endif %}> Mutating calls only (campaign status changes)</label>
+  <button type="submit">Show</button>
+  <a href="/activity" class="small">clear</a>
+</form>
+
+<div class="panel" id="activity-tools">
+  <form method="post" action="/activity/export" class="inline" id="activity-export">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for k in ("from", "to", "campaign", "platform", "kind", "mutating") %}{% if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endif %}{% endfor %}
+    <label for="x-format">Export the rows shown by this filter as</label>
+    <select id="x-format" name="format">
+      <option value="csv">CSV</option>
+      <option value="jsonl">JSONL</option>
+    </select>
+    <label class="check" for="x-omit"><input type="checkbox" id="x-omit" name="omit_personal" value="1"> Omit IP addresses and emails</label>
+    <button type="submit" class="secondary">Export</button>
+  </form>
+  <form method="post" action="/activity/verify" class="inline" id="activity-verify">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary">Verify log integrity</button>
+  </form>
+  {% if head %}<p class="muted small">Chain head: row {{ head.id }}, hash <code>{{ head.hash }}</code>. Note it somewhere else now and then: the integrity check can then also show whether newer rows were removed.</p>{% endif %}
+</div>
+
+<p class="muted small" id="activity-count">{{ total }} matching row(s){% if rows %}; showing {{ rows | length }}, newest first{% endif %}.</p>
+{% if rows %}
+<table class="activity">
+  <tr><th>Time</th><th>What</th><th>Campaign / window</th><th>Platform</th><th>Call</th><th>Result</th></tr>
+  {% for r in rows %}
+  <tr class="act-{{ r.kind }}{% if r.mutating %} act-mutating{% endif %}" data-id="{{ r.id }}" data-kind="{{ r.kind }}" data-event="{{ r.event }}">
+    <td class="muted small nowrap">{{ r.ts | ro_time }}<br>#{{ r.id }}</td>
+    <td><span class="tag">{{ r.kind }}</span> <strong>{{ r.event }}</strong>
+      {% if r.dry_run %}<span class="tag warn">DRY RUN</span>{% endif %}
+      <br>{{ r.summary }}
+      <br><span class="muted small">by {{ r.actor }}{% if r.actor_label %} · {{ r.actor_label }}{% endif %}{% if r.event_id %} · event {{ r.event_id }}{% endif %}</span>
+      {% if r.detail_obj %}<details><summary class="small muted">detail</summary><pre class="small">{{ r.detail_obj | tojson(indent=1) }}</pre></details>{% endif %}
+    </td>
+    <td class="small">{% if r.campaign_ref %}{{ names.get(r.campaign_ref) or r.campaign_ref }}{% else %}—{% endif %}
+      {% if r.window_id %}<br><span class="muted">window {{ r.window_id }}</span>{% endif %}</td>
+    <td class="small">{% if r.platform %}{{ platform_labels.get(r.platform, r.platform) }}{% if r.account %}<br><span class="muted">{{ r.account }}{% if r.entity %} / {{ r.entity }}{% endif %}</span>{% endif %}{% else %}—{% endif %}</td>
+    <td class="small">{% if r.http_method %}<code>{{ r.http_method }} {{ r.http_host }}{{ r.http_path }}</code>
+      <br><span class="muted">{{ r.http_status if r.http_status is not none else "" }}{% if r.duration_ms is not none %} · {{ r.duration_ms }} ms{% endif %}</span>
+      {% if r.mutating %}<span class="tag err">mutating</span>{% endif %}
+      {% if r.kind == "report_query" %}<span class="tag report-query">report object, not a campaign change</span>{% endif %}{% else %}—{% endif %}</td>
+    <td class="small">{% if r.result %}<span class="reason {{ 'error' if r.result in ('failed', 'error', 'no_response', 'rejected', 'held') else 'ok' }}">{{ r.result }}</span>{% endif %}
+      {% if r.code %}<br><span class="muted">{{ r.code }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% if next_before %}<p><a href="/activity?{{ query | urlencode }}&amp;before={{ next_before }}" id="activity-older">Older rows →</a></p>{% endif %}
+{% else %}
+<p class="muted">No activity matches this filter.</p>
+{% endif %}
+{% endif %}
+{% endblock %}

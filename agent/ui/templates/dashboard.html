@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Dashboard · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div id="dash" hx-get="/api/ui/dashboard" hx-trigger="every 5s" hx-swap="innerHTML">
+  {% include "_dashboard.html" %}
+</div>
+{% endblock %}

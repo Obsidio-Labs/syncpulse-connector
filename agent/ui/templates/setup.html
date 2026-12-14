@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Set admin password · SyncPulse Connector{% endblock %}
+{% block content %}
+<div class="center panel">
+  <div class="steps">Step 1 of 3: admin password</div>
+  <h1>Welcome</h1>
+  <p class="muted">Set an admin password to protect this connector's local UI. This is the password
+  you'll use to log into this dashboard.</p>
+  {% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+  <div class="banner warn small">It can't be recovered — if you lose it you'll need to reset
+  the connector's local data. Store it somewhere safe.</div>
+  <form method="post" action="/setup">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if token_required %}
+    <label for="setup_token">Setup token</label>
+    <input type="text" id="setup_token" name="setup_token" autocomplete="off" spellcheck="false"
+           autocapitalize="off" autocorrect="off" placeholder="obs_setup_…" autofocus>
+    <p class="muted small field-help">Because this page can be reached from beyond this
+      machine, setting the first password needs the one-time setup token. It was printed in the
+      connector's log when it first started (the "SETUP TOKEN" block) and is saved in the file
+      <code>{{ token_path }}</code>. Docker: <code>docker compose exec syncpulse-connector cat
+      /data/store/setup_token</code>. It works once.</p>
+    {% endif %}
+    <label for="password">Admin password (min {{ min_length }} characters)</label>
+    <input type="password" id="password" name="password" autocomplete="new-password"{% if not token_required %} autofocus{% endif %}>
+    <label for="confirm">Confirm password</label>
+    <input type="password" id="confirm" name="confirm" autocomplete="new-password">
+    <button type="submit">Set password &amp; continue</button>
+  </form>
+</div>
+{% endblock %}

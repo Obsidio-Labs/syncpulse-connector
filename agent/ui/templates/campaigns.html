@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Campaigns · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Campaigns</h1>
+<div class="panel">
+  <p class="muted small m0">These are the SyncPulse campaigns Obsidio has registered
+  for you (the feed catalogue). For each one you choose, per platform, which of your platform
+  entities switch when a window opens: <strong>triggered</strong> entities are off normally and
+  on during a window; <strong>untriggered</strong> entities are on normally and paused during a
+  window. The mapping stays on this machine; Obsidio never sees it.</p>
+</div>
+{% if not running %}
+<div class="banner warn">The connector runtime is not running, so the catalogue is not available.</div>
+{% elif not campaigns %}
+<div class="panel"><p class="muted">No campaigns yet. The catalogue arrives from the feed shortly
+after the connector connects.</p></div>
+{% else %}
+<div class="panel">
+  <table>
+    <tr><th>Campaign</th><th>Advertiser</th><th>Channels</th><th>Flight</th><th>Ads</th><th>Status</th><th>Mapped</th></tr>
+    {% for c in campaigns %}
+    <tr data-campaign="{{ c.campaign_ref }}">
+      <td><a href="/campaigns/{{ c.campaign_ref }}">{{ c.campaign_name }}</a></td>
+      <td>{{ c.advertiser_name }}</td>
+      <td class="small">{{ c.channels | join(", ") }}</td>
+      <td class="muted small">{{ c.flight_start or "…" }} → {{ c.flight_end or "…" }}</td>
+      <td class="small">{{ c.ads | length }}</td>
+      <td>{% if c.registered %}<span class="tag on">registered</span>{% else %}<span class="tag warn">no longer registered</span>{% endif %}
+        {% if c.open_windows %}<span class="tag on">{{ c.open_windows }} open</span>{% endif %}</td>
+      <td class="small">{% for p in c.platforms %}{{ platform_labels.get(p, p) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">not mapped</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Setup checklist · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Setup checklist</h1>
+<p class="muted" id="checklist-progress">{{ done }} of {{ total }} steps done.</p>
+<div class="panel">
+  {% include "_checklist_items.html" %}
+</div>
+<p class="small muted" id="golive-link">Before going live with Obsidio:
+  <a href="/checklist/go-live">Go-live checks</a>.</p>
+{% endblock %}

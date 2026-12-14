@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+build/
+dist/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# IDE / tooling
+.vscode/
+.idea/
+.claude/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Local connector runtime state — never commit the encrypted store or its key material
+*.key
+*.enc
+# Encrypted-store keyfile (derives the at-rest key). Machine-local secret material —
+# never commit, never bake into an image. Lives on the obsidio-data volume in Docker.
+*.keyfile
+.keyfile
+/var/
+/run/
+local_state/
+
+# Encrypted local store: per-install salt + per-key .enc tokens (feed key and platform
+# credentials) + connector.db. Never commit — it is local, machine-bound secret material.
+/config/store/
+
+# Retired plaintext credentials directory from an earlier version. Nothing uses it any
+# more; kept ignored so an old local copy can never be committed.
+/config/credentials/
+
+# Local environment overrides — real keys and tokens must never land
+# in git. .env.example is the tracked template; copy it to .env for local use.
+.env
+.env.local
+.env.tmp
+
+#Google Ads credentials
+/config/credentials/advertiser_29.json

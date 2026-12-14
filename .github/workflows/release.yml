@@ -1,0 +1,317 @@
+# Release: test -> build (linux/amd64) -> push to GHCR -> keyless sign -> SBOM attestation
+# -> SLSA build provenance -> GitHub Release (digests, install values, verify commands,
+# signed SHA256SUMS).
+#
+# Runs ONLY in the repository Obsidio-Labs/syncpulse-connector, on a version tag. Every job
+# carries the repository guard below, so a copy of this file in any other repository (the
+# development repo included) does nothing. GitHub compares the strings case-insensitively.
+# The repository may be private for its first releases and public later: everything works in
+# both, except GitHub's own artifact attestations (actions/attest-build-provenance, `gh
+# attestation verify`), which need GitHub Enterprise in a private repository. So the SLSA
+# provenance is a cosign attestation (keyless, `cosign verify-attestation --type
+# slsaprovenance1`), always; GitHub's attestation is added only while the repository is public.
+#
+# Signing is keyless (Sigstore, GitHub OIDC): the signing identity is this workflow file
+# at the release tag, e.g.
+#   https://github.com/Obsidio-Labs/syncpulse-connector/.github/workflows/release.yml@refs/tags/v0.1.0
+# with the issuer https://token.actions.githubusercontent.com. Customers verify by digest
+# (SETUP.md "Verify before you deploy", BUILDING.md).
+#
+# Actions are pinned by full commit SHA (the tag in the comment is for humans).
+# Tool versions match the ones the local signing proof used.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_NS: ghcr.io/obsidio-labs
+  COSIGN_RELEASE: v3.1.4
+  SYFT_VERSION: v1.56.0
+  OIDC_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  test:
+    if: github.repository == 'Obsidio-Labs/syncpulse-connector'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Tag matches the version source of truth
+        run: |
+          version="$(python -c 'import re,pathlib; print(re.search(r"__version__ = \"([^\"]+)\"", pathlib.Path("agent/__init__.py").read_text()).group(1))')"
+          test "${GITHUB_REF_NAME}" = "v${version}" || { echo "tag ${GITHUB_REF_NAME} != v${version}"; exit 1; }
+          grep -qx "version = \"${version}\"" pyproject.toml
+      - name: Install from the hashed locks
+        run: |
+          python -m pip install --require-hashes -r requirements-build.lock
+          python -m pip install --require-hashes -r requirements-dev.lock
+          python -m pip install --no-deps --no-build-isolation .
+      - name: Lint
+        run: ruff check agent scripts/check_sbom_lock.py
+      - name: Test suite (network guard on, as always)
+        run: python -m pytest -q
+
+  images:
+    needs: test
+    if: github.repository == 'Obsidio-Labs/syncpulse-connector'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: syncpulse-connector
+            context: .
+          - image: syncpulse-connector-ui-proxy
+            context: deploy/ui-proxy
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version and SOURCE_DATE_EPOCH
+        id: meta
+        run: |
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "epoch=$(git log -1 --format=%ct)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (linux/amd64)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE_NS }}/${{ matrix.image }}:${{ steps.meta.outputs.version }}
+          build-args: SOURCE_DATE_EPOCH=${{ steps.meta.outputs.epoch }}
+          # One signed provenance (actions/attest-build-provenance below) instead of
+          # BuildKit's unsigned one; keeps the pushed image a single manifest.
+          provenance: false
+          sbom: false
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.licenses=Elastic-2.0
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_RELEASE }}
+      - name: Sign (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE_NS}/${IMAGE}@${DIGEST}"
+      - name: SBOM (SPDX JSON, syft)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{ env.IMAGE_NS }}/${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM lists exactly the lock file's packages
+        if: matrix.image == 'syncpulse-connector'
+        run: python3 scripts/check_sbom_lock.py sbom.spdx.json requirements.lock
+      - name: Attest the SBOM
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign attest --yes --type spdxjson --predicate sbom.spdx.json "${IMAGE_NS}/${IMAGE}@${DIGEST}"
+      - name: Build provenance (SLSA v1, cosign keyless; private and public)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          EPOCH: ${{ steps.meta.outputs.epoch }}
+          CONTEXT: ${{ matrix.context }}
+        run: |
+          server="${GITHUB_SERVER_URL}"
+          jq -n \
+            --arg repo "${server}/${GITHUB_REPOSITORY}" --arg ref "${GITHUB_REF}" \
+            --arg path "${GITHUB_WORKFLOW_REF#*/*/}" --arg sha "${GITHUB_SHA}" \
+            --arg event "${GITHUB_EVENT_NAME}" --arg repo_id "${GITHUB_REPOSITORY_ID}" \
+            --arg owner_id "${GITHUB_REPOSITORY_OWNER_ID}" --arg runner "${RUNNER_ENVIRONMENT}" \
+            --arg context "${CONTEXT}" --arg epoch "${EPOCH}" \
+            --arg builder "${server}/${GITHUB_WORKFLOW_REF}" \
+            --arg run "${server}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" \
+            '{
+              buildDefinition: {
+                buildType: "https://actions.github.io/buildtypes/workflow/v1",
+                externalParameters: {
+                  workflow: {ref: $ref, repository: $repo, path: ($path | sub("@.*$"; ""))},
+                  build: {context: $context, platforms: "linux/amd64", SOURCE_DATE_EPOCH: $epoch}
+                },
+                internalParameters: {github: {event_name: $event, repository_id: $repo_id,
+                  repository_owner_id: $owner_id, runner_environment: $runner}},
+                resolvedDependencies: [{uri: ("git+" + $repo + "@" + $ref),
+                  digest: {gitCommit: $sha}}]
+              },
+              runDetails: {builder: {id: $builder}, metadata: {invocationId: $run}}
+            }' > provenance.json
+          cosign attest --yes --type slsaprovenance1 --predicate provenance.json "${IMAGE_NS}/${IMAGE}@${DIGEST}"
+      - name: GitHub artifact attestation (public repository only)
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NS }}/${{ matrix.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - name: Verify what was just published (the customer's commands)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          ref="${IMAGE_NS}/${IMAGE}@${DIGEST}"
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          cosign verify "$ref" --certificate-identity "$identity" --certificate-oidc-issuer "$OIDC_ISSUER" > /dev/null
+          cosign verify-attestation "$ref" --type spdxjson --certificate-identity "$identity" --certificate-oidc-issuer "$OIDC_ISSUER" > /dev/null
+          cosign verify-attestation "$ref" --type slsaprovenance1 --certificate-identity "$identity" --certificate-oidc-issuer "$OIDC_ISSUER" > /dev/null
+          if [ "$REPO_PRIVATE" != "true" ]; then
+            gh attestation verify "oci://${ref}" --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "### ${IMAGE}: \`${ref}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: images
+    if: github.repository == 'Obsidio-Labs/syncpulse-connector'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_RELEASE }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Resolve each digest and verify it against this workflow's identity
+        id: digests
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          mkdir -p out
+          for image in syncpulse-connector syncpulse-connector-ui-proxy; do
+            digest="$(docker buildx imagetools inspect "${IMAGE_NS}/${image}:${version}" --format '{{json .Manifest}}' | jq -r .digest)"
+            case "$digest" in sha256:*) ;; *) echo "no digest for ${image}"; exit 1 ;; esac
+            ref="${IMAGE_NS}/${image}@${digest}"
+            cosign verify "$ref" --certificate-identity "$identity" --certificate-oidc-issuer "$OIDC_ISSUER" > /dev/null
+            # The SBOM asset is the attested one, taken from the verified attestation.
+            cosign verify-attestation "$ref" --type spdxjson --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$OIDC_ISSUER" | jq -r .payload | base64 -d | jq .predicate > "out/sbom-${image}.spdx.json"
+            cosign verify-attestation "$ref" --type slsaprovenance1 --certificate-identity "$identity" \
+              --certificate-oidc-issuer "$OIDC_ISSUER" > /dev/null
+            key="$(echo "$image" | tr '-' '_')"
+            echo "${key}=${digest}" >> "$GITHUB_OUTPUT"
+          done
+      - name: Release assets
+        env:
+          CONNECTOR_DIGEST: ${{ steps.digests.outputs.syncpulse_connector }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          ref="${IMAGE_NS}/syncpulse-connector@${CONNECTOR_DIGEST}"
+          # Digest-pinned compose file (developers / testing; the customer install is GCP).
+          grep -q "^    image: syncpulse-connector:${version}$" docker-compose.yml
+          sed "s|^    image: syncpulse-connector:${version}$|    image: ${ref}|" docker-compose.yml > out/docker-compose.yml
+          grep -q "^    image: ${ref}$" out/docker-compose.yml
+          # Air-gapped kit: the same image as a file; it loads as syncpulse-connector:<version>,
+          # which the repository's compose file (shipped as docker-compose.airgap.yml) names.
+          docker pull "$ref"
+          docker tag "$ref" "syncpulse-connector:${version}"
+          docker save -o "out/syncpulse-connector-${version}.tar" "syncpulse-connector:${version}"
+          cp docker-compose.yml out/docker-compose.airgap.yml
+          (cd out && sha256sum -- * > SHA256SUMS)
+          cosign sign-blob --yes --bundle out/SHA256SUMS.sigstore.json out/SHA256SUMS
+      - name: Release notes
+        env:
+          CONNECTOR_DIGEST: ${{ steps.digests.outputs.syncpulse_connector }}
+          PROXY_DIGEST: ${{ steps.digests.outputs.syncpulse_connector_ui_proxy }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          identity="https://github.com/${GITHUB_WORKFLOW_REF}"
+          version="${GITHUB_REF_NAME#v}"
+          {
+            echo "## Release details for Cloud Shell"
+            echo
+            echo "Paste these three lines into Cloud Shell (the install tutorial asks for them):"
+            echo
+            echo '```sh'
+            echo "export VERSION=\"${version}\""
+            echo "export CONNECTOR_DIGEST=\"${CONNECTOR_DIGEST}\""
+            echo "export PROXY_DIGEST=\"${PROXY_DIGEST}\""
+            echo '```'
+            echo
+            # the commands name the shell variables above, literally (no expansion here)
+            cat <<'NOTES'
+          Then install (the same command for every release):
+
+          ```sh
+          ./deploy/gcp/install.sh --project="$PROJECT" --version="$VERSION" --connector-digest="$CONNECTOR_DIGEST" --proxy-digest="$PROXY_DIGEST"
+          ```
+
+          or, for an existing install, update:
+
+          ```sh
+          ./deploy/gcp/update.sh --project="$PROJECT" --version="$VERSION" --connector-digest="$CONNECTOR_DIGEST" --proxy-digest="$PROXY_DIGEST"
+          ```
+
+          NOTES
+            echo "## Images (deploy by digest only)"
+            echo
+            echo "- connector: \`${IMAGE_NS}/syncpulse-connector@${CONNECTOR_DIGEST}\`"
+            echo "- UI proxy: \`${IMAGE_NS}/syncpulse-connector-ui-proxy@${PROXY_DIGEST}\`"
+            echo
+            echo "## Verify before you deploy"
+            echo
+            echo "The install checks the signatures itself. To check them yourself (one command per line):"
+            echo
+            echo '```'
+            c="${IMAGE_NS}/syncpulse-connector@${CONNECTOR_DIGEST}"
+            who="--certificate-identity ${identity} --certificate-oidc-issuer ${OIDC_ISSUER}"
+            echo "cosign verify ${c} ${who}"
+            echo "cosign verify ${IMAGE_NS}/syncpulse-connector-ui-proxy@${PROXY_DIGEST} ${who}"
+            echo "cosign verify-attestation --type spdxjson ${c} ${who}"
+            echo "cosign verify-attestation --type slsaprovenance1 ${c} ${who}"
+            if [ "$REPO_PRIVATE" != "true" ]; then
+              echo "gh attestation verify oci://${c} --repo ${GITHUB_REPOSITORY}"
+            fi
+            echo "cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json ${who} && sha256sum -c SHA256SUMS"
+            echo '```'
+          } > notes.md
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "SyncPulse Connector ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md out/*

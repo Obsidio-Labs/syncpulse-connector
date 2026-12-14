@@ -1,0 +1,66 @@
+#cloud-config
+# SyncPulse Connector on a Container-Optimized OS VM. A TEMPLATE: install.sh / update.sh /
+# mode.sh fill in the placeholders (lib.sh render_cloud_init). No secrets here: the feed key and
+# platform credentials are entered in the connector UI. COS re-applies this file on every boot,
+# so update.sh changes the image (and mode.sh the mode) by replacing it and restarting the VM.
+# The mode comes from the VM's syncpulse-mode metadata, written in the same call: only "live"
+# renders OBSIDIO_DRY_RUN=false; anything else, or nothing, is DRY RUN.
+#
+# bootcmd runs on every boot: format the data disk once (never again), mount it, give the
+# connector's uid (10001, see the Dockerfile) its data directory. The disk's device name and
+# file-system label stay "obsidio-data" so an existing data disk keeps working.
+bootcmd:
+  - |
+    set -e
+    DEV=/dev/disk/by-id/google-obsidio-data
+    if ! blkid "$DEV" >/dev/null 2>&1; then
+      mkfs.ext4 -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard -L obsidio-data "$DEV"
+    fi
+    mkdir -p /mnt/disks/syncpulse
+    mountpoint -q /mnt/disks/syncpulse || mount -o discard,defaults "$DEV" /mnt/disks/syncpulse
+    mkdir -p /mnt/disks/syncpulse/data
+    chown 10001:10001 /mnt/disks/syncpulse/data
+    chmod 0700 /mnt/disks/syncpulse/data
+
+write_files:
+  # The connector's settings behind the Cloud Run IAP proxy. DRY RUN unless mode.sh switched
+  # the install to live (done together with Obsidio). The three OS lines are display only: the
+  # connector page asks for update.sh --os-only 30 days after the last refresh or check.
+  - path: /etc/syncpulse/connector.env
+    permissions: "0644"
+    owner: root
+    content: |
+      OBSIDIO_FEED_URL=https://feed.obsidiolabs.com
+      OBSIDIO_DRY_RUN=__DRY_RUN__
+      OBSIDIO_UI_PUBLIC_URL=__PUBLIC_URL__
+      OBSIDIO_UI_TRUSTED_PROXIES=__PROXY_RANGE__
+      OBSIDIO_UI_ALLOWED_HOSTS=*.cloudshell.dev
+      OBSIDIO_HOST_OS_IMAGE=__OS_IMAGE__
+      OBSIDIO_HOST_OS_IMAGE_DATE=__OS_IMAGE_DATE__
+      OBSIDIO_HOST_OS_CHECKED_DATE=__OS_CHECKED_DATE__
+      LOG_LEVEL=INFO
+  - path: /etc/systemd/system/syncpulse-connector.service
+    permissions: "0644"
+    owner: root
+    content: |
+      [Unit]
+      Description=SyncPulse Connector
+      Wants=network-online.target
+      After=network-online.target docker.service
+      Requires=docker.service
+
+      [Service]
+      Environment=HOME=/home/cloudservice
+      ExecStartPre=/usr/bin/docker-credential-gcr configure-docker --registries=__REGISTRY_HOST__
+      ExecStartPre=-/usr/bin/docker rm -f syncpulse-connector
+      ExecStart=/usr/bin/docker run --rm --name syncpulse-connector -p 8181:8181 --env-file /etc/syncpulse/connector.env -v /mnt/disks/syncpulse/data:/data __IMAGE__
+      ExecStop=/usr/bin/docker stop -t 20 syncpulse-connector
+      Restart=always
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl daemon-reload
+  - systemctl start syncpulse-connector.service

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Delete auth · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Delete auth</h1>
+<p class="muted"><a href="/auth">← back to auth</a></p>
+<div class="panel">
+  <p>Delete the <strong>{{ platform_label }}</strong> auth slot
+  <strong>{{ label or "slot " ~ slot_id }}</strong>?</p>
+  {% if in_use %}
+  <div class="banner warn">This slot is used by {{ in_use | length }} campaign mapping(s). Until
+    you map them to another slot, their windows can't switch anything, and a restore that is due
+    keeps failing (shown as RESTORE_FAILING on the dashboard).</div>
+  {% endif %}
+  <p class="muted small">This cannot be undone: you would have to enter the credentials again.</p>
+  <div class="field-row">
+    <form method="post" action="/auth/{{ slot_id }}/delete" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="danger">Delete auth slot</button>
+    </form>
+    <a class="btn secondary" href="/auth">Cancel</a>
+  </div>
+</div>
+{% endblock %}

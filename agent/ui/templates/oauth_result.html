@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}{{ title }} · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="banner {% if ok %}ok{% else %}error{% endif %}" id="oauth-outcome">{{ message }}</div>
+{% if ok %}
+<div class="panel">
+  <h2>Auth check</h2>
+  <div class="banner {% if health_ok %}ok{% else %}warn{% endif %} small" id="oauth-health">{{ health_detail }}</div>
+  {% if slot and slot.oauth_scopes %}
+  <p class="muted small">Granted: {{ slot.oauth_scopes | join(", ") }}</p>
+  {% endif %}
+  {% if slot and slot.advertiser_ids %}
+  <p class="muted small">Advertisers granted: {{ slot.advertiser_ids | join(", ") }}</p>
+  {% endif %}
+  {% if slot %}
+  <a class="btn" href="/auth/{{ slot.slot_id }}/check">Check access{% if slot.platform == "google_ads" %} and choose the manager account{% endif %}</a>
+  {% endif %}
+  <a class="btn secondary" href="/checklist">Setup checklist</a>
+</div>
+{% else %}
+<div class="panel">
+  {% if slot %}<a class="btn" href="/auth/{{ slot.slot_id }}">Back to the auth slot</a>{% endif %}
+  <a class="btn secondary" href="/auth">All auth slots</a>
+</div>
+{% endif %}
+{% endblock %}

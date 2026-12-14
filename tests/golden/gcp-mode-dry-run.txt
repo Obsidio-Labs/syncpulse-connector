@@ -1,0 +1,26 @@
+
+== Mode of install 'syncpulse' in customer-proj-1
+  stored mode:  DRY RUN
++ (ask the connector for its mode over IAP: python -m agent.db mode)
+
+== Wait until no window is open
++ (check open windows on syncpulse-connector over IAP; wait up to 75 min)
+
+== Switch to LIVE
+  stop    VM syncpulse-connector
++ gcloud compute instances stop syncpulse-connector --zone=europe-west1-b --project=customer-proj-1
+  update  VM syncpulse-connector settings (mode LIVE, connector sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, OS cos-stable-117-18613-164-38)
++ gcloud compute instances add-metadata syncpulse-connector --zone=europe-west1-b --metadata-from-file=user-data=<start-up file> --metadata=syncpulse-image=europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\,syncpulse-mode=live\,syncpulse-os-image=cos-stable-117-18613-164-38\,syncpulse-os-date=2026-11-20\,syncpulse-os-checked=2026-12-10\,cos-update-strategy=update_disabled --project=customer-proj-1
+  start   VM syncpulse-connector
++ gcloud compute instances start syncpulse-connector --zone=europe-west1-b --project=customer-proj-1
++ (wait for /healthz on syncpulse-connector over IAP)
+
+== Check
++ (the connector must report DRY_RUN=false over IAP)
+
+== Done
+The connector is LIVE: it switches the mapped campaigns for real at every window.
+Watch the first window together with Obsidio. Back to DRY RUN (waits for open windows):
+  ./deploy/gcp/mode.sh --project=customer-proj-1 --prefix=syncpulse --mode=dry-run
+The activity log has a dry_run_changed row for the change.
+A restart signs everyone out of the connector page; sign in again.

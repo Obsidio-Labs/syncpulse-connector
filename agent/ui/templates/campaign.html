@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% set c = campaign %}
+{% block title %}{{ c.campaign_name }} · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>{{ c.campaign_name }}</h1>
+<p class="muted">{{ c.advertiser_name }} · <a href="/campaigns">← all campaigns</a></p>
+{% if not c.registered %}
+<div class="banner warn">This campaign is <strong>no longer registered</strong> in the feed
+  catalogue. Its mapping is kept and open windows still end on time, but no new windows will
+  arrive.</div>
+{% endif %}
+{% if c.windows %}
+<div class="banner warn" id="open-window-warning"><strong>A window of this campaign is open</strong>
+  (ends {{ c.windows[0].ends_at | ro_time }}). Changes you save now: additions take effect from
+  the next window; removed entities go back to baseline immediately.</div>
+{% endif %}
+<div class="panel">
+  <div class="kv"><span>Channels</span><span class="muted">{{ c.channels | join(", ") or "—" }}</span></div>
+  <div class="kv"><span>Flight</span><span class="muted">{{ c.flight_start or "…" }} → {{ c.flight_end or "…" }}</span></div>
+  <div class="kv"><span>Ads</span><span class="muted small">{% for a in c.ads %}{{ a.ad_name }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</span></div>
+  <div class="kv"><span>Campaign ref</span><span class="muted small">{{ c.campaign_ref }}</span></div>
+  <div class="kv"><span>Window length</span><span class="muted small" id="window-length-note">Window length is set in SyncPulse. This connector only shortens a window that is longer than its local maximum (<a href="/settings#max-window">Settings</a>).</span></div>
+</div>
+
+{% for p in platforms %}
+{% set b = c.bindings.get(p) %}
+{% set ent = platform_entity[p] %}
+<div class="panel platform-card" id="map-{{ p }}">
+  <h2>{{ platform_labels[p] }} <span class="muted small">(entity level: {{ ent.entity }})</span></h2>
+  {% if b %}
+  <p class="small mt0">Mapped through <strong>{{ (b.slot.label if b.slot else "") or b.auth_slot_id }}</strong>
+    {% if not b.slot %}<span class="tag err">auth slot missing</span>{% endif %}
+    · account {{ b.account_id }}<br>
+    Triggered: {% for e in b.triggered %}{{ e }}{% if b.names.get(e) %} ({{ b.names[e] }}){% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}<br>
+    Untriggered: {% for e in b.untriggered %}{{ e }}{% if b.names.get(e) %} ({{ b.names[e] }}){% endif %}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}</p>
+  {% endif %}
+  {% if slots[p] %}
+  <a class="btn" id="pick-{{ p }}" href="/campaigns/{{ c.campaign_ref }}/pick/{{ p }}">{% if b %}Change the {{ platform_labels[p] }} mapping…{% else %}Choose {{ platform_labels[p] }} {{ ent.entity }}s…{% endif %}</a>
+  <span class="muted small">Lists the accounts and {{ ent.entity }}s this auth can see; nothing is saved or switched until you confirm.</span>
+  {% if b %}
+  <form method="post" action="/campaigns/{{ c.campaign_ref }}/delete-plan" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="platform" value="{{ p }}">
+    <button type="submit" class="secondary">Remove the {{ platform_labels[p] }} mapping…</button>
+  </form>
+  {% endif %}
+  {% else %}
+  <p class="muted small">No {{ platform_labels[p] }} auth slot yet. <a href="/auth">Create one on the Auth page</a> first.</p>
+  {% endif %}
+</div>
+{% endfor %}
+
+{% if consent %}
+<div class="panel" id="metric-sharing">
+  <h2>Metric sharing with Obsidio</h2>
+  {% if consent_notice %}<div class="banner ok" id="consent-notice">{{ consent_notice }}</div>{% endif %}
+  {% if consent_error %}<div class="banner error" id="consent-error">{{ consent_error }}</div>{% endif %}
+  <p class="small mt0">Choose which daily numbers of the ad-platform campaigns mapped above
+    Obsidio may receive. Nothing is ticked unless you tick it. Your own reports on this machine
+    work either way.</p>
+  {% if consent.offered %}
+  <form method="post" action="/campaigns/{{ c.campaign_ref }}/metrics" id="consent-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="consent-sentence" id="consent-shares-ids"><strong>{{ shares_ids_sentence }}</strong></p>
+    <p class="small consent-sentence" id="consent-confirm-note">{{ confirm_sentence }}</p>
+    <div class="metric-list">
+    {% for m in consent.offered %}
+      <label class="metric-option" for="metric-{{ m.name }}">
+        <input type="checkbox" id="metric-{{ m.name }}" name="metric" value="{{ m.name }}"{% if m.name in consent.ticked %} checked{% endif %}>
+        {{ m.label }} <span class="muted small">({{ m.name }})</span>
+        {% for p in m.platforms %}<span class="tag">{{ platform_labels[p] }}</span>{% endfor %}
+        {% if m.note %}<span class="muted small" data-note="{{ m.name }}">: {{ m.note }}</span>{% endif %}
+      </label>
+    {% endfor %}
+    </div>
+    {% if consent.not_offered %}
+    <p class="small muted" id="consent-not-offered">Also stored, but no platform mapped now reports
+      {{ "it" if consent.not_offered | length == 1 else "them" }}: {{ consent.not_offered | join(", ") }}.
+      Saving this form removes {{ "it" if consent.not_offered | length == 1 else "them" }}.</p>
+    {% endif %}
+    <button type="submit" id="consent-save">Save sharing choice</button>
+  </form>
+  {% else %}
+  <p class="muted small" id="consent-none-offered">Map at least one platform above first: the
+    list of metrics depends on the platforms this campaign uses.</p>
+  {% if consent.stored and consent.stored.metrics %}
+  <form method="post" action="/campaigns/{{ c.campaign_ref }}/metrics" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="small">Still stored: {{ consent.stored.metrics | join(", ") }}.</p>
+    <button type="submit" class="secondary" id="consent-clear">Stop sharing all metrics</button>
+  </form>
+  {% endif %}
+  {% endif %}
+  {% if consent.stored %}
+  <p class="muted small" id="consent-status">Current choice saved {{ consent.stored.granted_at | ro_time }}:
+    {{ consent.stored.metrics | join(", ") if consent.stored.metrics else "nothing ticked" }}.</p>
+  {% endif %}
+  {% set sh = consent.sharing %}
+  {% if sh %}
+  <div id="sharing-status">
+    {% if sh.shared %}
+    <p class="small" id="sharing-active"><span class="tag on">sharing</span> Sent to Obsidio after
+      each metrics pull: {{ sh.shared | join(", ") }} (confirmed {{ sh.confirmed_at | ro_time }}).</p>
+    {% else %}
+    <p class="small" id="sharing-off"><span class="tag">not sharing</span> Nothing is sent for this campaign.</p>
+    {% endif %}
+    {% if sh.unconfirmed %}
+    <p class="small" id="sharing-unconfirmed">Ticked but not sent until you confirm: {{ sh.unconfirmed | join(", ") }}.
+      <a href="/campaigns/{{ c.campaign_ref }}/sharing" id="sharing-confirm-link">Confirm and start sharing…</a></p>
+    {% endif %}
+    {% if sh.withdrawal %}
+    <p class="small" id="sharing-withdrawal"><span class="tag warn">withdrawal pending</span> Obsidio is being
+      asked to delete the shared history of the metrics you removed (attempt {{ sh.withdrawal.attempts + 1 }};
+      retried until it is delivered).</p>
+    {% endif %}
+    {% if sh.state and sh.state.blocked %}
+    <p class="small" id="sharing-blocked"><span class="tag err">{{ sh.state.blocked }}</span> {{ sh.state.blocked_message }}
+      {% if sh.state.blocked == "STALE_CONSENT" %}<a href="/campaigns/{{ c.campaign_ref }}/sharing">Confirm again…</a>{% endif %}</p>
+    {% endif %}
+    {% if sh.lapsed %}
+    <p class="small" id="sharing-lapsed"><span class="tag warn">rows stopped</span> This campaign is no longer
+      registered and Obsidio refused its rows on {{ sh.lapsed | ro_time }}, so no more rows are sent
+      (withdrawals still are). Metrics collection for it stops 7 days after that.</p>
+    {% endif %}
+    {% if sh.state and sh.state.last_attempt_at %}
+    <p class="muted small" id="sharing-last">Last request {{ sh.state.last_attempt_at | ro_time }}:
+      {{ sh.state.last_status or "no answer" }}{% if sh.state.last_code %} {{ sh.state.last_code }}{% endif %}{% if sh.state.last_ok_at %}; last delivered {{ sh.state.last_ok_at | ro_time }}{% endif %}.</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if consent.log %}
+  <details class="small"><summary>Change history</summary>
+    <table>
+      <tr><th>When</th><th>Change</th><th>By</th><th>Before</th><th>After</th></tr>
+      {% for l in consent.log %}
+      <tr><td>{{ l.ts | ro_time }}</td><td>{{ l.change }}</td><td>{{ l.operator }}{% if l.client %} <span class="muted">({{ l.client }})</span>{% endif %}</td>
+        <td>{{ l.before | join(", ") or "—" }}</td><td>{{ l.after | join(", ") or "—" }}</td></tr>
+      {% endfor %}
+    </table>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

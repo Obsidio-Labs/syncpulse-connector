@@ -1,0 +1,34 @@
+{% if events %}
+<table class="monitor">
+  <tr><th>Time</th><th>Campaign / window</th><th>What</th><th>Outcome</th></tr>
+  {% for e in events %}
+  <tr class="mon-{{ e.kind }} mon-{{ e.phase }}" data-window="{{ e.window_id or '' }}">
+    <td class="muted small">{{ e.timestamp | ro_time }}</td>
+    <td>{{ e.campaign_name or e.campaign_ref or "—" }}
+      {% if e.window_id %}<br><span class="muted small">window {{ e.window_id }}</span>{% endif %}</td>
+    <td>
+      {% if e.kind == "window" %}
+        <span class="wphase {{ e.phase }}">Window {{ e.phase }}</span>
+        {% if e.ends_at and e.phase != "closed" %}<span class="muted small">until {{ e.ends_at | ro_time }}</span>{% endif %}
+        {% if e.channel %}<span class="muted small">· {{ e.channel }}</span>{% endif %}
+        {% if e.note %}<br><span class="muted small">{{ e.note }}</span>{% endif %}
+      {% else %}
+        {{ e.action }} {{ platform_labels.get(e.platform, e.platform) }} {{ e.entity_id }}
+        <span class="tag">{{ e.role }}</span>
+        <span class="muted small">{% if e.phase == "in_window" %}window open{% elif e.phase == "restore" %}window end{% else %}baseline (mapping change){% endif %}</span>
+      {% endif %}
+    </td>
+    <td>
+      {% if e.kind == "action" %}
+        <span class="dot {{ 'error' if e.result == 'failed' else 'ok' }}"></span>
+        <span class="reason {{ 'error' if e.result == 'failed' else 'ok' }}">{{ e.result }}</span>
+        {% if e.simulated %}<span class="tag warn">DRY RUN: simulated</span>{% endif %}
+        {% if e.error %}<br><span class="muted small">{{ e.error }}</span>{% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="muted">No window activity yet. When a window opens or closes, what the connector did and the result appear here.</p>
+{% endif %}

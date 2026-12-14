@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Setup complete · SyncPulse Connector{% endblock %}
+{% block content %}
+<div class="center panel">
+  <div class="steps">Step 3 of 3: next steps</div>
+  <h1>{% if already %}Already configured{% else %}Key saved{% endif %}</h1>
+  {% if check %}
+    {% if check.result == "ok" %}
+    <div class="banner ok" id="key-accepted">The feed accepted the key: {{ check.campaigns }}
+      campaign(s) registered for you. The connector is connecting now.</div>
+    {% else %}
+    <div class="banner warn">The key was saved without a check ({{ check.detail }}). The
+      connector keeps trying to reach the feed.</div>
+    {% endif %}
+  {% endif %}
+  <p class="muted small">The <a href="/checklist">setup checklist</a> shows what is done and what
+    is next, at any time.</p>
+  <ol class="muted">
+    <li><a href="/auth">Create and fill an auth slot</a> for each ad platform login.</li>
+    <li><a href="/campaigns">Map each campaign</a>: per platform, which entities switch.</li>
+    <li>Watch windows open and close on the <a href="/">dashboard</a>.</li>
+  </ol>
+  <p class="muted small" id="devtoken-note"><strong>Using Google Ads?</strong> {{ developer_token_warning }}</p>
+  <a class="btn" href="/checklist">Open the setup checklist</a>
+  <a class="btn secondary" href="/auth">Configure platform auth</a>
+  <a class="btn secondary" href="/">Go to dashboard</a>
+</div>
+{% endblock %}

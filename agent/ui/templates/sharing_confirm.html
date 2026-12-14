@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Confirm metric sharing · SyncPulse Connector{% endblock %}
+{% block content %}
+{% set name = (campaign.campaign_name if campaign else ref) %}
+<h1>Confirm and start sharing</h1>
+<p class="muted">{{ name }} · <a href="/campaigns/{{ ref }}" id="back-link">← back without confirming</a></p>
+{% if error %}<div class="banner error" id="confirm-error">{{ error }}</div>{% endif %}
+
+{% if not preview.manifest %}
+<div class="panel" id="nothing-to-confirm">
+  <p>Nothing that this version can share is ticked for this campaign. Tick metrics on the
+    campaign page first.</p>
+</div>
+{% else %}
+<div class="panel" id="sharing-preview">
+  <h2>What Obsidio will receive</h2>
+  <p class="banner warn" id="dry-run-sentence"><strong>{{ dry_run_sentence }}</strong></p>
+  <p class="small">Daily figures, per ad-platform campaign and day, for the days each campaign
+    was mapped (days on which a mapping changed are left out){% if preview.flight.start or preview.flight.end %},
+    inside the campaign flight ({{ preview.flight.start or "open" }} to {{ preview.flight.end or "open" }}){% endif %}.
+    They are sent after every metrics pull (every 6 hours) and once right after you confirm.</p>
+  <p class="consent-sentence" id="consent-shares-ids"><strong>{{ shares_ids_sentence }}</strong></p>
+  {% if preview.cost %}<p id="cost-note"><strong>Cost and its currency</strong> are included.</p>{% endif %}
+  {% for p in preview.platforms %}
+  <h3>{{ platform_labels.get(p.platform, p.platform) }} <span class="muted small">account {{ p.account_id }}</span></h3>
+  {% if p.metrics %}
+  <p class="small" data-platform-metrics="{{ p.platform }}">Metrics: {{ p.metrics | join(", ") }}</p>
+  <table>
+    <tr><th>ID</th><th>Name</th><th>Role</th></tr>
+    {% for e in p.entities %}
+    <tr><td>{{ e.entity_id }}</td><td>{{ e.entity_name or "—" }}</td><td>{{ e.role }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted small">None of the ticked metrics applies to this platform: nothing is sent for it.</p>
+  {% endif %}
+  {% endfor %}
+  <form method="post" action="/campaigns/{{ ref }}/sharing/confirm" id="sharing-confirm-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for m in preview.ticked %}<input type="hidden" name="expected" value="{{ m }}">{% endfor %}
+    <button type="submit" id="sharing-confirm">Confirm and start sharing</button>
+  </form>
+  <p class="muted small">Removing a metric later takes effect at once and asks Obsidio to
+    delete what it received of it. Adding one brings you back to this page.</p>
+</div>
+{% endif %}
+{% endblock %}

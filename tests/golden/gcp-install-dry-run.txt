@@ -1,0 +1,109 @@
+
+== Project customer-proj-1 (prefix 'syncpulse', region europe-west1, zone europe-west1-b)
+  account operator@example.com, project number 123456789012
+
+== Names (prefix 'syncpulse'): free, or made by this install
+  ok
+
+== APIs
+  enable  compute.googleapis.com run.googleapis.com iap.googleapis.com artifactregistry.googleapis.com networksecurity.googleapis.com logging.googleapis.com cloudresourcemanager.googleapis.com dns.googleapis.com googleads.googleapis.com displayvideo.googleapis.com doubleclickbidmanager.googleapis.com
++ gcloud services enable compute.googleapis.com run.googleapis.com iap.googleapis.com artifactregistry.googleapis.com networksecurity.googleapis.com logging.googleapis.com cloudresourcemanager.googleapis.com dns.googleapis.com googleads.googleapis.com displayvideo.googleapis.com doubleclickbidmanager.googleapis.com --project=customer-proj-1
++ gcloud beta services identity create --service=iap.googleapis.com --project=customer-proj-1
+
+== Service accounts (no project roles)
+  create  service account syncpulse-vm
++ gcloud iam service-accounts create syncpulse-vm --display-name=SyncPulse\ Connector\ VM --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  service account syncpulse-proxy
++ gcloud iam service-accounts create syncpulse-proxy --display-name=SyncPulse\ Connector\ UI\ proxy --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+
+== Network
+  create  network syncpulse-net
++ gcloud compute networks create syncpulse-net --subnet-mode=custom --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  subnet syncpulse-vm (10.10.0.0/28)
++ gcloud compute networks subnets create syncpulse-vm --network=syncpulse-net --region=europe-west1 --range=10.10.0.0/28 --enable-private-ip-google-access --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  subnet syncpulse-proxy (10.10.1.0/26)
++ gcloud compute networks subnets create syncpulse-proxy --network=syncpulse-net --region=europe-west1 --range=10.10.1.0/26 --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  router syncpulse-router
++ gcloud compute routers create syncpulse-router --network=syncpulse-net --region=europe-west1 --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  NAT syncpulse-nat (outbound only, VM subnet only)
++ gcloud compute routers nats create syncpulse-nat --router=syncpulse-router --region=europe-west1 --nat-custom-subnet-ip-ranges=syncpulse-vm --auto-allocate-nat-external-ips --project=customer-proj-1
+  ok      Private Google Access on syncpulse-vm
+
+== Google APIs and the image registry through Private Google Access (199.36.153.8/30)
+  create  private DNS zone syncpulse-googleapis (googleapis.com, this network only)
++ gcloud dns managed-zones create syncpulse-googleapis --dns-name=googleapis.com. --visibility=private --networks=syncpulse-net --description=syncpulse-connector\ install=syncpulse --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  private.googleapis.com. A
++ gcloud dns record-sets create private.googleapis.com. --zone=syncpulse-googleapis --type=A --ttl=300 --rrdatas=199.36.153.8\,199.36.153.9\,199.36.153.10\,199.36.153.11 --project=customer-proj-1
+  create  *.googleapis.com. CNAME
++ gcloud dns record-sets create \*.googleapis.com. --zone=syncpulse-googleapis --type=CNAME --ttl=300 --rrdatas=private.googleapis.com. --project=customer-proj-1
+  create  private DNS zone syncpulse-pkg-dev (pkg.dev, this network only)
++ gcloud dns managed-zones create syncpulse-pkg-dev --dns-name=pkg.dev. --visibility=private --networks=syncpulse-net --description=syncpulse-connector\ install=syncpulse --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  pkg.dev. A
++ gcloud dns record-sets create pkg.dev. --zone=syncpulse-pkg-dev --type=A --ttl=300 --rrdatas=199.36.153.8\,199.36.153.9\,199.36.153.10\,199.36.153.11 --project=customer-proj-1
+  create  *.pkg.dev. CNAME
++ gcloud dns record-sets create \*.pkg.dev. --zone=syncpulse-pkg-dev --type=CNAME --ttl=300 --rrdatas=pkg.dev. --project=customer-proj-1
+
+== Firewall policy syncpulse-fw (egress: enforce)
+  create  firewall policy syncpulse-fw
++ gcloud compute network-firewall-policies create syncpulse-fw --global --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  attach the policy to syncpulse-net
++ gcloud compute network-firewall-policies associations create --firewall-policy=syncpulse-fw --network=syncpulse-net --name=syncpulse-fw-net --global-firewall-policy --project=customer-proj-1
+  create  rule 100: UI proxy -> connector port 8181
++ gcloud compute network-firewall-policies rules create 100 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=INGRESS --action=allow --layer4-configs=tcp:8181 --src-ip-ranges=10.10.1.0/26 --target-service-accounts=syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=654cf890419b --project=customer-proj-1
+  create  rule 110: IAP tunnel -> SSH and 8181
++ gcloud compute network-firewall-policies rules create 110 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=INGRESS --action=allow --layer4-configs=tcp:22\,tcp:8181 --src-ip-ranges=35.235.240.0/20 --target-service-accounts=syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=8f7a6c1bae0f --project=customer-proj-1
+  create  rule 1000: connector -> the feed, Meta and TikTok hosts
++ gcloud compute network-firewall-policies rules create 1000 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=EGRESS --action=allow --layer4-configs=tcp:443 --dest-fqdns=feed.obsidiolabs.com\,graph.facebook.com\,business-api.tiktok.com --target-service-accounts=syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=5255129ef738 --project=customer-proj-1
+  create  rule 1010: VM -> Google APIs and its image registry (Private Google Access)
++ gcloud compute network-firewall-policies rules create 1010 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=EGRESS --action=allow --layer4-configs=tcp:443 --dest-ip-ranges=199.36.153.8/30 --target-service-accounts=syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=2df920b8b9d3 --project=customer-proj-1
+  create  rule 1200: UI proxy -> the VM
++ gcloud compute network-firewall-policies rules create 1200 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=EGRESS --action=allow --layer4-configs=tcp:8181 --dest-ip-ranges=10.10.0.10/32 --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=2d84afd30a01 --project=customer-proj-1
+  create  rule 2000: everything else: DENIED and logged
++ gcloud compute network-firewall-policies rules create 2000 --firewall-policy=syncpulse-fw --global-firewall-policy --direction=EGRESS --action=deny --layer4-configs=all --dest-ip-ranges=0.0.0.0/0 --enable-logging --description=syncpulse-connector\ install=syncpulse\ spec=c5209689fa94 --project=customer-proj-1
+
+== Image registry
+  create  registry syncpulse-images
++ gcloud artifacts repositories create syncpulse-images --repository-format=docker --location=europe-west1 --description=SyncPulse\ Connector\ images --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  the VM can read the registry (this repository only)
++ gcloud artifacts repositories add-iam-policy-binding syncpulse-images --location=europe-west1 --member=serviceAccount:syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --role=roles/artifactregistry.reader --project=customer-proj-1
+
+== Images: verify the signatures, copy by digest into europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images
++ cosign verify ghcr.io/obsidio-labs/syncpulse-connector@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
++ cosign verify ghcr.io/obsidio-labs/syncpulse-connector-ui-proxy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
++ crane copy ghcr.io/obsidio-labs/syncpulse-connector@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector:0.1.0
++ crane copy ghcr.io/obsidio-labs/syncpulse-connector-ui-proxy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector-ui-proxy:0.1.0
+
+== Data disk and daily snapshots
+  create  disk syncpulse-data (10 GB)
++ gcloud compute disks create syncpulse-data --size=10GB --type=pd-balanced --zone=europe-west1-b --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  snapshot schedule syncpulse-daily (daily, 7 days)
++ gcloud compute resource-policies create snapshot-schedule syncpulse-daily --region=europe-west1 --daily-schedule --start-time=02:00 --max-retention-days=7 --on-source-disk-delete=keep-auto-snapshots --snapshot-labels=app=syncpulse-connector\,install=syncpulse --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  attach the schedule to syncpulse-data
++ gcloud compute disks add-resource-policies syncpulse-data --resource-policies=syncpulse-daily --zone=europe-west1-b --project=customer-proj-1
+
+== Virtual machine (no public address)
+  create  internal address syncpulse-vm-ip (10.10.0.10)
++ gcloud compute addresses create syncpulse-vm-ip --region=europe-west1 --subnet=syncpulse-vm --addresses=10.10.0.10 --description=syncpulse-connector\ install=syncpulse --project=customer-proj-1
+  create  VM syncpulse-connector (DRY RUN, cos-stable-117-18613-164-38)
++ gcloud compute instances create syncpulse-connector --zone=europe-west1-b --machine-type=e2-small --image=cos-stable-117-18613-164-38 --image-project=cos-cloud --boot-disk-size=10GB --boot-disk-type=pd-balanced --subnet=syncpulse-vm --private-network-ip=10.10.0.10 --no-address --service-account=syncpulse-vm@customer-proj-1.iam.gserviceaccount.com --scopes=cloud-platform --disk=name=syncpulse-data\,device-name=obsidio-data\,mode=rw\,auto-delete=no --metadata-from-file=user-data=<start-up file> --metadata=enable-oslogin=TRUE\,syncpulse-image=europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\,syncpulse-mode=dry-run\,syncpulse-os-image=cos-stable-117-18613-164-38\,syncpulse-os-date=2026-11-20\,syncpulse-os-checked=2026-12-10\,cos-update-strategy=update_disabled --labels=app=syncpulse-connector\,install=syncpulse --shielded-secure-boot --shielded-vtpm --shielded-integrity-monitoring --project=customer-proj-1
+
+== Secure entrance (Cloud Run + Identity-Aware Proxy)
+  create  Cloud Run service syncpulse-ui
++ gcloud run deploy syncpulse-ui --image=europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector-ui-proxy@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --region=europe-west1 --no-allow-unauthenticated --iap --ingress=all --network=syncpulse-net --subnet=syncpulse-proxy --vpc-egress=all-traffic --set-env-vars=UPSTREAM=http://10.10.0.10:8181 --service-account=syncpulse-proxy@customer-proj-1.iam.gserviceaccount.com --port=8080 --cpu=1 --memory=256Mi --min-instances=0 --max-instances=2 --concurrency=40 --timeout=300 --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  IAP may call the service
++ gcloud run services add-iam-policy-binding syncpulse-ui --region=europe-west1 --member=serviceAccount:service-123456789012@gcp-sa-iap.iam.gserviceaccount.com --role=roles/run.invoker --project=customer-proj-1
+  create  access for user:operator@example.com
++ gcloud iap web add-iam-policy-binding --resource-type=cloud-run --service=syncpulse-ui --region=europe-west1 --member=user:operator@example.com --role=roles/iap.httpsResourceAccessor --project=customer-proj-1
+
+== Setup token
++ (read the one-time setup token from syncpulse-connector over IAP)
+
+== Done
+Connector address:  https://syncpulse-ui-123456789012.europe-west1.run.app
+Google sign-in:     Web application client, redirect URI https://syncpulse-ui-123456789012.europe-west1.run.app/oauth/google/callback
+TikTok sign-in:     advertiser redirect URL https://syncpulse-ui-123456789012.europe-west1.run.app/oauth/tiktok/callback
+DRY RUN:            on. Nothing switches on your ad platforms until you go live together with Obsidio.
+Estimated cost:     about $20-21 a month (VM ~$13.50, Cloud NAT ~$4.70, disks ~$2,
+                    two private DNS zones $0.40; Cloud Run, registry, snapshots, firewall inspection ~$0).
+Check it:           ./deploy/gcp/status.sh --project=customer-proj-1 --prefix=syncpulse
+Remove it:          ./deploy/gcp/uninstall.sh --project=customer-proj-1 --prefix=syncpulse  (keeps the data disk)

@@ -1,0 +1,197 @@
+{% set s = snapshot %}
+{% set f = s.feed %}
+{% if repaste_message %}
+  <div class="banner {{ repaste_message[0] }}">{{ repaste_message[1] }}</div>
+{% endif %}
+
+{% if s.runtime_error %}
+<div class="banner error" id="runtime-error"><strong>The connector runtime is not running.</strong>
+  {{ s.runtime_error }}</div>
+{% endif %}
+
+{% if s.fatal_auth %}
+<div class="banner error" id="fatal">
+  <strong>Feed connection stopped (code {{ s.fatal_auth.code }}).</strong>
+  {{ s.fatal_auth.message }} Open windows still end on time; no new windows can arrive.
+  {% if s.fatal_auth.recoverable %}
+  <form hx-post="/api/ui/repaste-key" hx-target="#dash" hx-swap="innerHTML" class="mt10">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {# type=text + .masked (not type=password) so the password manager can't overwrite the
+       pasted key with the saved admin password. #}
+    <input type="text" name="api_key" class="masked maxw380" placeholder="obs_feed_…" autocomplete="off"
+           data-lpignore="true" data-1p-ignore data-bwignore
+           data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
+    <button type="submit">Check &amp; save new key</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if login_failures and (login_failures.failures_24h or login_failures.cooldown_until) %}
+<div class="banner warn" id="login-failures"><strong>{{ login_failures.failures_24h }} failed admin
+  login(s) in the last 24 h.</strong> Last: {{ login_failures.last_at | ro_time }} from
+  {{ login_failures.last_client }}{% if login_failures.last_iap_user %} (IAP user
+  {{ login_failures.last_iap_user }}){% endif %}.
+  {% if login_failures.cooldown_until %}Logins are paused until
+  {{ login_failures.cooldown_until | ro_time }} after too many failures.{% endif %}
+  If this wasn't you, change the admin password in Settings.</div>
+{% endif %}
+
+{% if s.alerts %}
+<div class="panel" id="alerts">
+  <h2>Alerts</h2>
+  {% for a in s.alerts %}
+  <div class="alert {{ a.level }}" data-code="{{ a.code }}">
+    <strong>{{ a.code }}</strong> {{ a.message }}
+    {% if a.code == "REPLAY_GAP" %}
+    <button class="secondary small-btn" hx-post="/api/ui/ack-gap" hx-target="#dash" hx-swap="innerHTML">Acknowledge</button>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="panel" id="feed">
+  <h2>Feed</h2>
+  <div class="summary"><span class="dot {{ s.feed_state.kind }}"></span><strong id="feed-state">{{ s.feed_state.label }}</strong>
+    {% if s.feed_state.detail %}<span class="muted small"> · {{ s.feed_state.detail }}</span>{% endif %}</div>
+  <div class="kv"><span>Feed</span><span class="muted">{{ s.feed_url }}</span></div>
+  {% if f %}
+  <div class="kv"><span>Last feed heartbeat</span><span class="muted" id="hb-age">
+    {% if f.heartbeat_age_s is not none %}{{ f.heartbeat_age_s | round | int }} s ago ({{ f.last_heartbeat_at | ro_time }})
+    {% elif f.previous_heartbeat_at %}none since start (last before restart: {{ f.previous_heartbeat_at | ro_time }})
+    {% else %}none yet{% endif %}
+    {% if f.heartbeat_alert %}<span class="tag err">over 5 min</span>{% endif %}</span></div>
+  <div class="kv"><span>Clock skew vs feed</span><span class="muted">
+    {% if f.clock_skew_s is not none %}{{ "%+.1f" | format(f.clock_skew_s) }} s{% if f.clock_skew_s | abs > 30 %} <span class="tag warn">check NTP</span>{% endif %}{% else %}—{% endif %}</span></div>
+  <div class="kv"><span>Feed lag (live events)</span><span class="muted">
+    {% if f.live_lag_s is not none %}{{ "%.1f" | format(f.live_lag_s) }} s{% else %}—{% endif %}
+    <span class="small">(heartbeat value, §7.2: {% if f.feed_lag_s is not none %}{{ "%.1f" | format(f.feed_lag_s) }} s{% else %}—{% endif %})</span></span></div>
+  {% if f.last_failure and s.feed_state.kind != "ok" %}
+  <div class="kv"><span>Last failed attempt</span><span class="muted small">{{ f.last_failure.transport }}: {{ f.last_failure.reason }} ({{ f.last_failure.at | ro_time }})</span></div>
+  {% endif %}
+  {% endif %}
+  <div class="kv"><span>Maximum window (local)</span><span class="muted">{{ s.max_window_minutes }} min</span></div>
+  <div class="kv"><span>Mode</span><span class="muted" id="dash-mode">{{ "DRY RUN (simulation)" if s.dry_run else "LIVE (real changes)" }} · <a href="/checklist/go-live">Go-live checks</a></span></div>
+  {% if s.restart %}
+  <div class="kv"><span>Start-up re-assert</span><span class="muted small">{{ s.restart.closed }} expired window(s) closed, {{ s.restart.open }} open, {{ s.restart.actions }} action(s){% if s.restart.failed %}, {{ s.restart.failed }} failed (retrying){% endif %}</span></div>
+  {% endif %}
+</div>
+
+<div class="panel" id="open-windows">
+  <h2>Open windows</h2>
+  {% if s.open_windows %}
+  <table>
+    <tr><th>Campaign</th><th>Channel</th><th>Ends at</th><th>Entities</th></tr>
+    {% for w in s.open_windows %}
+    <tr class="window-row" data-window="{{ w.window_id }}">
+      <td>{{ w.campaign_name or w.campaign_ref }}<br><span class="muted small">window {{ w.window_id }}</span></td>
+      <td>{{ w.channel }}</td>
+      <td><span class="ends-at" data-ends-at="{{ w.ends_at }}">{{ w.ends_at | ro_time }}</span><br><span class="muted small">in {{ w.ends_in_s }} s{% if w.clamped %} · clamped to the local maximum{% endif %}</span></td>
+      <td class="small">
+        {% for e in w.entities %}
+        <div class="entity" data-entity="{{ e.platform }}/{{ e.entity_id }}">{{ platform_labels.get(e.platform, e.platform) }} {{ e.entity_id }}{% if e.name %} ({{ e.name }}){% endif %}
+          <span class="tag">{{ e.role }}</span> → {{ e.desired or "—" }}{% if e.last_result == "dry_run" %} <span class="tag sim">simulated</span>{% endif %}
+          {% if e.last_result %}<span class="tag {% if e.last_result == 'failed' %}err{% else %}on{% endif %}">{{ e.last_result }}{% if e.last_error_code %} {{ e.last_error_code }}{% endif %}</span>{% endif %}</div>
+        {% else %}<span class="muted">no entities (the campaign was not mapped when the window opened)</span>{% endfor %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted" id="no-open-windows">No window is open.</p>{% endif %}
+</div>
+
+<div class="panel" id="capture">
+  <h2>Capture health (from the feed)</h2>
+  {% if f and f.capture %}
+  <div class="kv"><span>Detector</span><span>{% if f.capture.detector.status == "ok" %}<span class="tag on">ok</span>{% else %}<span class="tag err">{{ f.capture.detector.status }}</span>{% endif %}
+    <span class="muted small">last cycle {{ f.capture.detector.last_cycle_age_s if f.capture.detector.last_cycle_age_s is not none else "—" }} s ago</span></span></div>
+  {% if f.capture.channels %}
+  <table>
+    <tr><th>Channel</th><th>Capture</th><th>Recording age</th><th>Segment age</th></tr>
+    {% for c in f.capture.channels %}
+    <tr><td>{{ c.channel }}</td><td>{% if c.capture == "ok" %}<span class="tag on">ok</span>{% else %}<span class="tag err">{{ c.capture }}</span>{% endif %}</td>
+      <td class="muted small">{{ c.recording_age_s if c.recording_age_s is not none else "—" }} s</td><td class="muted small">{{ c.segment_age_s if c.segment_age_s is not none else "—" }} s</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted small">No channels reported (no registered, active campaign).</p>{% endif %}
+  {% else %}<p class="muted">No feed heartbeat received yet.</p>{% endif %}
+</div>
+
+<div class="panel" id="catalogue">
+  <h2>Campaign catalogue</h2>
+  {% if s.catalogue %}
+  <table>
+    <tr><th>Campaign</th><th>Advertiser</th><th>Flight</th><th>Status</th><th>Mapped</th></tr>
+    {% for c in s.catalogue %}
+    <tr data-campaign="{{ c.campaign_ref }}">
+      <td><a href="/campaigns/{{ c.campaign_ref }}">{{ c.campaign_name }}</a></td>
+      <td>{{ c.advertiser_name }}</td>
+      <td class="muted small">{{ c.flight_start or "…" }} → {{ c.flight_end or "…" }}</td>
+      <td>{% if c.registered %}<span class="tag on">registered</span>{% else %}<span class="tag warn">no longer registered</span>{% endif %}
+        {% if c.open_windows %}<span class="tag on">{{ c.open_windows }} open</span>{% endif %}</td>
+      <td class="small">{% for p in c.platforms %}{{ platform_labels.get(p, p) }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">not mapped</span>{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No catalogue received yet.</p>{% endif %}
+</div>
+
+<div class="panel" id="entities">
+  <h2>Managed entities</h2>
+  {% if s.entities %}
+  <table>
+    <tr><th>Entity</th><th>Role</th><th>Wanted now</th><th>State</th><th>Last action</th></tr>
+    {% for e in s.entities %}
+    <tr>
+      <td>{{ platform_labels.get(e.platform, e.platform) }} {{ e.account_id }}/{{ e.entity_id }}{% if e.name %}<br><span class="muted small">{{ e.name }}</span>{% endif %}{% if not e.mapped %}<br><span class="muted small">removed from its mapping: going back to baseline</span>{% endif %}</td>
+      <td>{{ e.role or "—" }}</td>
+      <td>{{ e.desired or "—" }}</td>
+      <td class="small observed">{{ e.observed or "—" }}{% if e.simulated %} <span class="tag sim" title="DRY RUN: what it would be; nothing was changed on the platform">simulated</span>{% endif %}</td>
+      <td class="small">{% if e.last_result %}<span class="tag {% if e.last_result == 'failed' %}err{% else %}on{% endif %}">{{ e.last_result }}</span>{% endif %}
+        {% if e.last_error_code %}{{ e.last_error_code }}: {{ e.last_error_message }}{% endif %}
+        {% if e.next_retry_at %}<br><span class="muted">retry at {{ e.next_retry_at | ro_time }} (attempt {{ e.attempts }})</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if s.dry_run and s.entities | selectattr("simulated") | list %}
+  <p class="small muted" id="simulated-note"><span class="tag sim">simulated</span> DRY RUN is on:
+    this state is what the entity would be after the connector's action. Nothing was changed on
+    the platform; the real state is unchanged.</p>
+  {% endif %}
+  {% else %}<p class="muted">No mapped entities yet. Map a campaign on the <a href="/campaigns">Campaigns</a> page.</p>{% endif %}
+</div>
+
+<div class="panel" id="window-activity">
+  <h2>Recent window activity <a class="muted small" href="/monitor">(all)</a></h2>
+  {% set events = s.window_events %}
+  {% include "_monitor_rows.html" %}
+</div>
+
+<div class="panel" id="storage">
+  <h2>Storage</h2>
+  {% set st = s.storage %}
+  {% if st %}
+  <div class="kv"><span>connector.db (with its WAL)</span><span>{{ st.db_h }}</span></div>
+  <div class="kv"><span>Activity log</span><span>{{ st.activity_rows }} row(s) <a class="muted small" href="/activity">(open)</a></span></div>
+  <div class="kv"><span>Disk</span><span>{{ st.disk_free_h }} free of {{ st.disk_total_h }}
+    {% if st.alert %}<span class="tag err">{{ (st.used_fraction * 100) | round | int }}% used</span>{% else %}<span class="muted small">{{ (st.used_fraction * 100) | round | int }}% used</span>{% endif %}</span></div>
+  <p class="muted small">Nothing is deleted by age (windows, frames and the activity log are kept); an alert appears at 80% disk use.</p>
+  {% else %}<p class="muted">Available once the connector runtime is running.</p>{% endif %}
+</div>
+
+<div class="panel">
+  <h2>Recent activity <a class="muted small" href="/activity">(full log)</a></h2>
+  {% if s.activity %}
+  <table id="recent-activity">
+    <tr><th>Time</th><th>Event</th><th>Detail</th></tr>
+    {% for a in s.activity %}
+    <tr data-event="{{ a.event }}">
+      <td class="muted small">{{ a.ts | ro_time }}</td>
+      <td>{{ a.event }}{% if a.result %} <span class="tag {% if a.result in ('failed', 'rejected', 'error') %}err{% elif a.result in ('ok', 'done', 'applied') %}on{% endif %}">{{ a.result }}</span>{% endif %}</td>
+      <td class="small">{{ a.summary }}{% if a.actor_label %}<br><span class="muted">{{ a.actor_label }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="muted">No activity recorded yet.</p>{% endif %}
+</div>

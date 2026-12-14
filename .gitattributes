@@ -1,0 +1,5 @@
+# Files read on Linux as shell or YAML (Cloud Shell, the COS VM's cloud-init, Docker
+# Compose, GitHub Actions): always LF, also in a Windows checkout with core.autocrlf=true.
+*.sh text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf

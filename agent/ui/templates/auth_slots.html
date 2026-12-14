@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Auth · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Platform auth</h1>
+<div class="panel">
+  <p class="summary mb6"><strong>How this works.</strong></p>
+  <ol class="muted list-tight">
+    <li>Create one <strong>auth slot</strong> per platform login.</li>
+    <li>Fill the slot. <strong>Google Ads and DV360</strong>: your own OAuth client, then
+      <strong>Sign in with Google</strong>. <strong>TikTok</strong>: your developer app's ID and
+      secret, then <strong>Authorise advertisers</strong>. <strong>Meta</strong>: paste a
+      system-user token; the connector then shows who it is and what it may do. Secrets are
+      <strong>write-only</strong>: once saved they are never shown again.</li>
+    <li>Account IDs are not entered here: each campaign mapping names its account.</li>
+  </ol>
+  <p class="muted small mt8">Auth is stored only in the encrypted local store
+    on this machine. It is never sent to Obsidio.</p>
+</div>
+
+<div class="panel">
+  <h2>New auth slot</h2>
+  <form method="post" action="/auth/new" id="new-slot">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="platform">Platform</label>
+    <select id="platform" name="platform">
+      {% for p in platforms %}<option value="{{ p }}">{{ platform_labels[p] }}</option>{% endfor %}
+    </select>
+    <label for="label">Label (for you, e.g. "Agency MCC")</label>
+    <input type="text" id="label" name="label" maxlength="80" autocomplete="off">
+    <button type="submit">Create slot</button>
+  </form>
+</div>
+
+{% if not slots %}
+<div class="panel"><p class="muted">No auth slots yet.</p></div>
+{% endif %}
+<div class="grid">
+  {% for slot in slots %}
+  <div class="card" data-slot="{{ slot.slot_id }}">
+    <strong>{{ slot.label or "(unlabelled)" }}</strong>
+    <span class="muted small">{{ slot.platform_label }} · slot {{ slot.slot_id }}</span>
+    <div class="kv">
+      <span>
+        {% if slot.ready %}<span class="tag on">ready</span>
+        {% elif slot.configured and slot.sign_in %}<span class="tag off">configured, not signed in</span>
+        {% elif slot.configured %}<span class="tag off">configured, incomplete</span>
+        {% else %}<span class="tag off">not configured</span>{% endif %}
+      </span>
+      <span class="small">
+        {% if slot.has_form %}
+          <a class="muted" href="/auth/{{ slot.slot_id }}">{% if slot.configured %}Edit{% else %}Add auth{% endif %}</a>
+          {% if slot.ready %}· <a class="muted" href="/auth/{{ slot.slot_id }}/check">Check access</a>{% endif %}
+          · <a class="del-link" href="/auth/{{ slot.slot_id }}/delete">Delete</a>
+        {% else %}
+        <span class="muted">no auth form for this platform</span>
+        {% endif %}
+      </span>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

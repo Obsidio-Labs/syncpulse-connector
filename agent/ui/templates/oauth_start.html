@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}{{ platform_label }} sign-in · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>{% if provider == "google" %}Sign in with Google{% else %}Authorise TikTok advertisers{% endif %}</h1>
+<p class="muted">{{ platform_label }} · {{ slot.label or "(unlabelled)" }} · slot {{ slot.slot_id }} ·
+  <a href="/auth/{{ slot.slot_id }}">← back to the slot</a></p>
+<div class="panel">
+  <p>Step 1. Open {% if provider == "google" %}Google{% else %}TikTok{% endif %}'s page, sign in and
+  allow the access asked for.</p>
+  {% if scope_labels %}
+  <ul class="muted small list-tight">{% for s in scope_labels %}<li>{{ s }}</li>{% endfor %}</ul>
+  {% endif %}
+  <a class="btn" id="provider-link" href="{{ auth_url }}" rel="noreferrer">Continue to {% if provider == "google" %}Google{% else %}TikTok{% endif %}</a>
+  <p class="muted small mt8">You will come back to <code>{{ redirect_uri }}</code>. This sign-in
+  works once, from this browser, for 10 minutes.</p>
+</div>
+<div class="panel">
+  <h2>Did the page you landed on not open?</h2>
+  <p class="muted small">With a {% if provider == "google" %}Desktop client{% else %}redirect URL{% endif %}
+  that this browser can't reach (a tunnel, a remote machine) the last page shows an error such as
+  "This site can't be reached". That is fine: copy the <strong>whole address</strong> from the
+  browser's address bar and paste it here.</p>
+  <form method="post" action="/auth/{{ slot.slot_id }}/oauth/paste" id="paste-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="landing_url">The address you landed on</label>
+    <input type="text" id="landing_url" name="landing_url" autocomplete="off" spellcheck="false"
+           placeholder="{{ redirect_uri }}?state=…">
+    <button type="submit">Finish the sign-in</button>
+  </form>
+</div>
+{% endblock %}

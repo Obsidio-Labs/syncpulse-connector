@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% set c = campaign %}
+{% set label = platform_labels[platform] %}
+{% set ent = platform_entity[platform] %}
+{% set acct_prefix = "act_" if platform == "meta" else "" %}
+{% block title %}{{ label }} mapping · {{ c.campaign_name }} · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>{{ label }} mapping for {{ c.campaign_name }}</h1>
+<p class="muted">{{ c.advertiser_name }} · <a href="/campaigns/{{ c.campaign_ref }}">← back to the campaign</a></p>
+{% if c.windows %}
+<div class="banner warn" id="open-window-warning"><strong>A window of this campaign is open</strong>
+  (ends {{ c.windows[0].ends_at | ro_time }}). Additions take effect from the next window;
+  removed {{ ent.entity }}s go back to baseline immediately.</div>
+{% endif %}
+
+{% if binding %}
+<div class="panel small" id="saved-binding">Saved now: through
+  <strong>{{ (binding.slot.label if binding.slot else "") or binding.auth_slot_id }}</strong>,
+  account {{ acct_prefix }}{{ binding.account_id }}; {{ binding.triggered | length }} triggered,
+  {{ binding.untriggered | length }} untriggered.</div>
+{% endif %}
+
+{% if not slots %}
+<div class="panel"><p class="muted">No {{ label }} auth slot yet. <a href="/auth">Create one on the Auth page</a> first.</p></div>
+{% else %}
+<div class="panel" id="pick-account">
+  <h2>1. Auth slot and account</h2>
+  <form method="get" action="/campaigns/{{ c.campaign_ref }}/pick/{{ platform }}" id="account-form">
+    <label for="pick-slot">Auth slot</label>
+    <select id="pick-slot" name="slot" data-autosubmit="1" data-resets="#pick-account-select, #pick-account-other">
+      {% for s in slots %}
+      <option value="{{ s.slot_id }}" {% if s.slot_id == slot_id %}selected{% endif %}>{{ s.label or s.slot_id }}{% if not s.configured %} (no auth yet){% endif %}</option>
+      {% endfor %}
+    </select>
+
+    <label for="pick-account-select">{{ ent.account | replace(" (no dashes)", "") | replace(" (without act_)", "") }} (one per campaign and platform)</label>
+    {% if accounts and accounts.ok and accounts.items %}
+    <select id="pick-account-select" name="account" data-autosubmit="1" data-resets="#pick-account-other">
+      <option value="" {% if not account %}selected{% endif %}>Choose an account…</option>
+      {% for a in accounts.items %}
+      <option value="{{ a.account_id }}" {% if a.account_id == account and not account_typed %}selected{% endif %} {% if not a.selectable %}disabled{% endif %}>{{ a.name or "(no name)" }} · {{ acct_prefix }}{{ a.account_id }}{% if a.currency %} · {{ a.currency }}{% endif %}{% if a.status %} · {{ a.status }}{% endif %}{% if a.note %} · {{ a.note }}{% endif %}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <input type="hidden" name="account" value="">
+    {% endif %}
+    {% if accounts and not accounts.ok %}
+    <div class="banner error small" id="accounts-error">Could not list the accounts: {% if accounts.code %}{{ accounts.code }}: {% endif %}{{ accounts.error }}. You can still enter an account ID below.</div>
+    {% elif accounts and accounts.ok and not accounts.items %}
+    <p class="small muted" id="accounts-empty">{{ accounts.listing.note or "This auth slot sees no accounts." }}
+      {% if platform == "meta" and not accounts.listing.note %}The token works, but Meta lists only the ad accounts assigned to its system user: in Business Settings, open Users → System users → your system user → Add assets (or Assign assets), add the ad account with Manage campaigns (and View performance), then click Refresh lists.{% endif %}</p>
+    {% elif accounts and accounts.listing.note %}
+    <p class="small muted" id="accounts-note">{{ accounts.listing.note }}</p>
+    {% endif %}
+    {% if accounts and accounts.ok and accounts.listing.truncated %}<p class="small flag">Only the first {{ accounts.items | length }} accounts are shown.</p>{% endif %}
+    {% if accounts and accounts.ok and accounts.items | rejectattr("selectable") | list %}
+    <p class="small muted">Greyed accounts can't be used with this auth slot as it is set up; the reason is shown next to each.</p>
+    {% endif %}
+
+    <details class="small" {% if account_typed or (accounts and (not accounts.ok or not accounts.items)) %}open{% endif %}>
+      <summary>Other account ID</summary>
+      <label for="pick-account-other">{{ ent.account }}</label>
+      <input type="text" id="pick-account-other" name="account_other" value="{{ account_typed }}" autocomplete="off">
+    </details>
+    <button type="submit" class="secondary">Show {{ ent.entity }}s</button>
+  </form>
+  <form method="post" action="/campaigns/{{ c.campaign_ref }}/pick/{{ platform }}/refresh" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="slot" value="{{ slot_id }}">
+    <input type="hidden" name="account" value="{{ account }}">
+    <button type="submit" class="secondary" id="refresh-lists">Refresh lists</button>
+  </form>
+  {% if accounts and accounts.fetched_at %}<span class="small muted">Lists read from {{ label }} at {{ (entities.fetched_at if entities and entities.fetched_at else accounts.fetched_at) | ro_time }}{% if (entities and entities.cached) or (not entities and accounts.cached) %} (kept for a few minutes; Refresh reads again){% endif %}.</span>{% endif %}
+</div>
+
+{% if not account and slot_id %}
+<p class="muted" id="no-account">Choose an account above, or enter its ID under <strong>Other account ID</strong>, then click <strong>Show {{ ent.entity }}s</strong>.</p>
+{% endif %}
+{% if account %}
+{% if account_changes %}
+<div class="banner warn" id="account-change-warning">This campaign's {{ label }} mapping uses account
+  {{ acct_prefix }}{{ binding.account_id }}. Saving a mapping on {{ acct_prefix }}{{ account }} replaces it: the
+  old {{ ent.entity }}s go back to baseline and leave the mapping.</div>
+{% endif %}
+<div class="panel" id="pick-entities">
+  <h2>2. Choose {{ ent.entity }}s in {{ acct_prefix }}{{ account }}</h2>
+  <p class="small muted mt0"><strong>Triggered</strong>: on only while a window is open, paused otherwise.
+    <strong>Untriggered</strong>: paused while a window is open, on otherwise.
+    Nothing is saved or switched until you confirm on the next page.</p>
+  {% if entities and not entities.ok %}
+  <div class="banner error small" id="entities-error">Could not list the {{ ent.entity }}s: {% if entities.code %}{{ entities.code }}: {% endif %}{{ entities.error }}. Use <strong>Paste IDs</strong> below.</div>
+  {% endif %}
+  <form method="post" action="/campaigns/{{ c.campaign_ref }}/plan" id="pick-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="platform" value="{{ platform }}">
+    <input type="hidden" name="auth_slot_id" value="{{ slot_id }}">
+    <input type="hidden" name="account_id" value="{{ account }}">
+    <input type="hidden" name="from_picker" value="1">
+    {% if rows %}
+    <div class="pick-tools">
+      <input type="search" id="pick-filter" data-filter-table="pick-table" placeholder="Filter by name, ID or status" autocomplete="off" aria-label="Filter">
+      <span class="small muted" id="pick-count" data-total="{{ rows | length }}">{{ rows | length }} {{ ent.entity }}s, {{ pickable }} can be mapped</span>
+    </div>
+    <table id="pick-table" class="pick">
+      <thead><tr><th>{{ ent.entity | capitalize }}</th><th>Status</th><th>Mapping</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      <tr data-search="{{ r.search_text() }}" data-entity="{{ r.entity_id }}" class="{% if r.greyed %}greyed{% endif %}{% if r.is_active %} st-active{% endif %}{% if r.is_paused %} st-paused{% endif %}">
+        <td><strong>{{ r.name or "(no name)" }}</strong><br><span class="small muted">{{ r.entity_id }}{% if r.kind %} · {{ r.kind }}{% endif %}</span>
+          {% if r.reason %}<br><span class="small reason warn">{{ r.reason }}</span>{% endif %}
+          {% for e in r.elsewhere %}<br><span class="small muted elsewhere">{{ e }}</span>{% endfor %}</td>
+        <td>{% if r.raw_status %}<span class="tag {% if r.is_active %}on{% elif r.greyed %}warn{% endif %}">{{ r.raw_status }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td class="roles">
+          {% for role in roles %}
+          <label class="radio"><input type="radio" name="role:{{ r.entity_id }}" value="{{ role }}" {% if role == r.current %}checked{% endif %} {% if role not in r.allowed %}disabled{% endif %}>{% if role == "none" %}Not mapped{% else %}{{ role | capitalize }}{% endif %}</label>
+          {% endfor %}
+          {% if r.is_active and r.saved_role != "triggered" %}<span class="save-effect save-effect-pause">saving this pauses it now</span>{% endif %}
+          {% if r.is_paused and r.saved_role != "untriggered" %}<span class="save-effect save-effect-enable">saving this enables it now</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if entities and entities.ok and entities.listing.truncated %}<p class="small flag">Only the first {{ entities.items | length }} {{ ent.entity }}s are listed. Use the filter, or Paste IDs.</p>{% endif %}
+    {% elif entities and entities.ok %}
+    <p class="muted" id="entities-empty">This account has no active or paused {{ ent.entity }}s.</p>
+    {% endif %}
+    <details class="small" id="paste-ids" {% if not (entities and entities.ok and entities.items) %}open{% endif %}>
+      <summary>Paste IDs</summary>
+      <p class="muted">For {{ ent.entity }}s not in the list. They join the selection above and are checked the same way.</p>
+      <label for="paste-trig">Triggered {{ ent.entity }} IDs (comma-separated)</label>
+      <input type="text" id="paste-trig" name="triggered" value="" autocomplete="off">
+      <label for="paste-untrig">Untriggered {{ ent.entity }} IDs (comma-separated)</label>
+      <input type="text" id="paste-untrig" name="untriggered" value="" autocomplete="off">
+    </details>
+    <button type="submit" id="check-preview">Check and preview</button>
+  </form>
+</div>
+{% endif %}
+{% endif %}
+{% endblock %}

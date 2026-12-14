@@ -1,0 +1,54 @@
+# Keep the build context (and the runtime image) lean and free of secrets.
+# Only the agent source + packaging metadata are needed to build the wheel.
+
+# Version control / tooling
+.git/
+.gitignore
+.github/
+
+# Virtual environments (never copy a host venv into the image)
+.venv/
+venv/
+env/
+
+# Caches and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Tests and dev-only material — not needed in the runtime image
+tests/
+scripts/
+
+# Local secrets / runtime state — MUST NOT enter the image
+.env
+.env.local
+.env.tmp
+config/store/
+config/credentials/
+*.key
+*.enc
+*.keyfile
+.keyfile
+
+# Docs and editor files
+docs/
+.vscode/
+.idea/
+.claude/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Docker packaging itself doesn't need to be in the context
+Dockerfile
+.dockerignore
+docker-compose.yml
+SETUP.md

@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Report · SyncPulse Connector{% endblock %}
+
+{% macro money(g, name) -%}
+{%- if not g.all.entity_days -%}<span class="muted">—</span>
+{%- elif g.mixed_currency -%}
+{%- for cur, f in g.by_currency.items() -%}
+<span class="nowrap" data-currency="{{ cur or '' }}">{% if name == "cost" %}{{ f.cost | cost(cur) }}{% else %}{{ f[name] | fig(name) }} {{ cur or "(currency unknown)" }}{% endif %}</span>{% if not loop.last %}<br>{% endif %}
+{%- endfor -%}
+{%- else -%}
+{%- if name == "cost" -%}{{ g.all.cost | cost(g.all.currency) }}{%- else -%}{{ g.all[name] | fig(name) }}{%- endif -%}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro rate(g, name) -%}
+{%- if not g.all.entity_days -%}<span class="muted">—</span>{%- else -%}{{ g.all[name] | fig(name) }}{%- endif -%}
+{%- endmacro %}
+
+{% block content %}
+{% set c = report.campaign %}
+<h1>Report: {{ c.campaign_name if c else report.campaign_ref }}</h1>
+<p class="muted small mt0">{% if c %}{{ c.advertiser_name }} · flight {{ c.flight_start or "…" }} → {{ c.flight_end or "…" }} · {% if not c.registered %}no longer registered · {% endif %}{% else %}not in the catalogue · {% endif %}
+  <a href="/campaigns/{{ report.campaign_ref }}">mapping</a> · <a href="/reports">all reports</a></p>
+
+{% if refresh_notice %}<div class="banner {{ refresh_notice[0] }}" id="refresh-notice">{{ refresh_notice[1] }}</div>{% endif %}
+
+<form method="get" action="/reports/{{ report.campaign_ref }}" class="filters" id="report-filter">
+  <label for="r-platform">Platform</label>
+  <select id="r-platform" name="platform">
+    <option value="">All</option>
+    {% for p in report.all_platforms %}
+    <option value="{{ p }}" {% if form.platform == p %}selected{% endif %}>{{ platform_labels.get(p, p) }}</option>
+    {% endfor %}
+  </select>
+  <label for="r-from">From</label>
+  <input type="date" id="r-from" name="from" value="{{ form.from }}">
+  <label for="r-to">To</label>
+  <input type="date" id="r-to" name="to" value="{{ form.to }}">
+  <button type="submit">Show</button>
+  <a href="/reports/{{ report.campaign_ref }}" class="small">clear</a>
+</form>
+
+<div class="panel">
+  <form method="post" action="/reports/{{ report.campaign_ref }}/export" class="inline" id="report-export">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for k in ("platform", "from", "to") %}{% if form[k] %}<input type="hidden" name="{{ k }}" value="{{ form[k] }}">{% endif %}{% endfor %}
+    <span class="small">Showing {{ range_text }} (each platform's own account days).</span>
+    <button type="submit" class="secondary">Export CSV</button>
+  </form>
+  <p class="muted small m0">Rate definitions: <strong>{{ report.mode }}</strong>{% if report.mode == "exact" %} (as production SyncPulse){% else %} (legacy, for comparison only){% endif %}.
+  Formulas and roundings follow the SyncPulse backend (CTR 3 decimals, CPC and CPM 4, CPV and CPE 6, engagement rate 3, view rate 2, cost 2). "—" means there is nothing to divide by, never zero.</p>
+</div>
+
+{% if not report.sections %}
+<div class="panel"><p class="muted">This campaign has no mapping, so no metrics are collected for it.</p></div>
+{% endif %}
+
+{% for s in report.sections %}
+{% set r = s.report %}
+<section class="panel" id="report-{{ s.platform }}" data-platform="{{ s.platform }}">
+  <h2>{{ platform_labels.get(s.platform, s.platform) }}{% if not s.mapped_now %} <span class="tag warn">mapping removed</span>{% endif %}</h2>
+  <table class="small">
+    <tr><th>Account</th><th>Time zone</th><th>Currency</th><th>Last metrics pull</th><th></th></tr>
+    {% for a in s.accounts %}
+    <tr><td>{{ a.account_id }}</td><td>{{ a.timezone }} <span class="muted">({{ a.timezone_source }})</span></td><td>{{ a.currency or "—" }}</td>
+      <td>{% if a.last_pull %}{{ a.last_pull.result }}{% if a.last_pull.code %} ({{ a.last_pull.code }}){% endif %} · {{ a.last_pull.finished_at | ro_time if a.last_pull.finished_at else a.last_pull.started_at | ro_time }}{% if a.last_pull.message %} · <span class="muted">{{ a.last_pull.message }}</span>{% endif %}{% else %}<span class="muted">none yet</span>{% endif %}</td>
+      <td>{% if s.mapped_now %}<form method="post" action="/reports/{{ report.campaign_ref }}/refresh" class="inline" data-refresh="{{ s.platform }}-{{ a.account_id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="platform" value="{{ s.platform }}"><input type="hidden" name="account" value="{{ a.account_id }}">
+        <button type="submit" class="secondary">Refresh now</button></form>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+
+  <h3>Totals</h3>
+  <table id="totals-{{ s.platform }}">
+    <tr><th>Role</th><th>Entity-days</th><th>Impressions</th><th>Clicks</th><th>Video views</th><th>Engagements</th><th>Cost</th><th>CTR %</th><th>CPC</th><th>CPM</th><th>CPV</th><th>CPE</th><th>Engagement rate %</th><th>View rate %</th></tr>
+    {% for role in report_roles %}
+    {% set g = r.totals[role] %}
+    <tr data-role="{{ role }}">
+      <td>{{ role }}</td><td>{{ g.all.entity_days }}</td><td>{{ g.all.impressions }}</td><td>{{ g.all.clicks }}</td>
+      <td>{{ g.all.video_views }}</td><td>{{ g.all.engagements }}</td>
+      <td data-figure="cost">{{ money(g, "cost") }}</td>
+      <td data-figure="ctr">{{ rate(g, "ctr") }}</td>
+      <td data-figure="cpc">{{ money(g, "cpc") }}</td>
+      <td data-figure="cpm">{{ money(g, "cpm") }}</td>
+      <td data-figure="cpv">{{ money(g, "cpv") }}</td>
+      <td data-figure="cpe">{{ money(g, "cpe") }}</td>
+      <td data-figure="engagement_rate">{{ rate(g, "engagement_rate") }}</td>
+      <td data-figure="view_rate">{{ rate(g, "view_rate") }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p id="uplift-{{ s.platform }}"><strong>Uplift</strong> (triggered vs untriggered):
+    CTR <span data-uplift="ctr">{{ r.uplift.ctr | uplift }}</span> ·
+    engagement rate <span data-uplift="engagement_rate">{{ r.uplift.engagement_rate | uplift }}</span> ·
+    view rate <span data-uplift="view_rate">{{ r.uplift.view_rate | uplift }}</span></p>
+  <ul class="small muted">
+    <li>Video views: {{ r.labels.view }}. Engagements: {{ r.labels.engagement }}. CPV and CPE divide cost by these counts.</li>
+    <li>Cost is never added across currencies{% if r.currencies | length > 1 %}: <strong>this platform has several currencies ({% for cur in r.currencies %}{{ cur or "unknown" }}{% if not loop.last %}, {% endif %}{% endfor %})</strong>, so cost and cost ratios are shown per currency{% endif %}.</li>
+    {% if r.changed_entity_days %}<li id="note-changed-{{ s.platform }}">{{ r.changed_entity_days }} entity-day(s) on a change day (entity added, removed or role changed) are shown per day but left out of the totals and the uplift.</li>{% endif %}
+    {% if r.outside_mapping_entity_days %}<li>{{ r.outside_mapping_entity_days }} stored entity-day(s) fall on days the entity was not mapped to this campaign; they are left out.</li>{% endif %}
+    {% if r.unreadable_entity_days %}<li id="note-unreadable-{{ s.platform }}" class="warn"><strong>{{ r.unreadable_entity_days }} entity-day(s) are unreadable</strong> (the stored row does not decrypt with this machine's key). They are left out of every figure, not counted as zero.</li>{% endif %}
+    {% for role in report_roles %}{% set f = r.totals[role].all %}
+    {% if f.engagement_unknown_days or f.view_unknown_days %}<li id="note-unknown-{{ s.platform }}-{{ role }}">{{ role }}: {{ f.engagement_unknown_days }} entity-day(s) (engagement rate) and {{ f.view_unknown_days }} (view rate) had no engagements / views, so Google's rate cannot give their eligible impressions; they count as 0 eligible impressions.</li>{% endif %}
+    {% if f.cost_missing_days %}<li>{{ role }}: {{ f.cost_missing_days }} entity-day(s) have no cost value; cost and cost ratios leave them out.</li>{% endif %}
+    {% endfor %}
+    {% if r.partial_dates %}<li>Partial day(s), still being restated by the platform: {{ r.partial_dates | join(", ") }}.</li>{% endif %}
+  </ul>
+
+  <h3>Per day</h3>
+  <p class="muted small">Days in {{ s.timezone }}. Detections = SyncPulse detections of this campaign's ads; windows = windows opened that day; window minutes = time inside at least one window that day.</p>
+  {% if not s.days %}<p class="muted">No metrics and no detections in this range.</p>{% else %}
+  <table id="days-{{ s.platform }}" class="small">
+    <tr><th>Date</th><th>Detections</th><th>Windows</th><th>Window min</th>
+      <th>T impr.</th><th>T clicks</th><th>T CTR %</th><th>T eng. %</th><th>T view %</th><th>T cost</th>
+      <th>U impr.</th><th>U clicks</th><th>U CTR %</th><th>U eng. %</th><th>U view %</th><th>U cost</th>
+      <th>Left out</th></tr>
+    {% for line in s.days %}
+    {% set m = line.metrics %}{% set o = line.overlay %}
+    <tr data-date="{{ line.date }}">
+      <td>{{ line.date }}{% if m and m.partial %} <span class="tag">partial</span>{% endif %}</td>
+      <td>{{ o.detections if o else 0 }}</td><td>{{ o.windows_opened if o else 0 }}</td><td>{{ "%.1f" | format(o.window_minutes) if o else "0.0" }}</td>
+      {% for role in report_roles %}
+      {% if m %}{% set g = m.roles[role] %}
+      <td>{{ g.all.impressions if g.all.entity_days else "—" }}</td><td>{{ g.all.clicks if g.all.entity_days else "—" }}</td>
+      <td>{{ rate(g, "ctr") }}</td><td>{{ rate(g, "engagement_rate") }}</td><td>{{ rate(g, "view_rate") }}</td><td>{{ money(g, "cost") }}</td>
+      {% else %}<td colspan="6" class="muted">no metrics</td>{% endif %}
+      {% endfor %}
+      <td>{% if m and m.changed %}<span class="tag">{{ m.changed }} change day</span>{% endif %}{% if m and m.unreadable %} <span class="tag warn">{{ m.unreadable }} unreadable</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  <h3>Per entity</h3>
+  {% if not r.entities %}<p class="muted">No metrics stored for the mapped entities in this range.</p>{% else %}
+  <table id="entities-{{ s.platform }}" class="small">
+    <tr><th>Entity</th><th>Name</th><th>Account</th><th>Role</th><th>Entity-days</th><th>Impressions</th><th>Clicks</th><th>Video views</th><th>Engagements</th><th>Cost</th><th>CTR %</th><th>Engagement rate %</th><th>View rate %</th><th>Change days</th></tr>
+    {% for e in r.entities %}
+    <tr data-entity="{{ e.entity_id }}" data-role="{{ e.role }}">
+      <td>{{ e.entity_id }}</td><td>{{ e.name or "" }}</td><td>{{ e.account_id }}</td><td>{{ e.role }}</td>
+      <td>{{ e.group.all.entity_days }}</td><td>{{ e.group.all.impressions }}</td><td>{{ e.group.all.clicks }}</td>
+      <td>{{ e.group.all.video_views }}</td><td>{{ e.group.all.engagements }}</td>
+      <td>{{ money(e.group, "cost") }}</td><td>{{ rate(e.group, "ctr") }}</td>
+      <td>{{ rate(e.group, "engagement_rate") }}</td><td>{{ rate(e.group, "view_rate") }}</td>
+      <td>{{ e.changed_days }}{% if e.group.unreadable %} <span class="tag warn">{{ e.group.unreadable }} unreadable</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  {% if s.spots %}
+  <h3>Detections by ad and channel</h3>
+  <table class="small" id="spots-{{ s.platform }}">
+    <tr><th>Ad</th><th>Channel</th><th>Detections</th></tr>
+    {% for sp in s.spots %}
+    <tr><td>{{ sp.ad_name or sp.spot_ref }}</td><td>{{ sp.channel }}</td><td>{{ sp.detections }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</section>
+{% endfor %}
+{% endblock %}

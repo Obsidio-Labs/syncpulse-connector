@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Confirm mapping · SyncPulse Connector{% endblock %}
+{% block content %}
+{% set name = (campaign.campaign_name if campaign else plan.campaign_ref) %}
+<h1>{% if plan.kind == "delete" %}Remove{% else %}Save{% endif %} {{ platform_labels.get(plan.platform, plan.platform) }} mapping</h1>
+<p class="muted">{{ name }} · <a href="{{ back_url | default('/campaigns/' ~ plan.campaign_ref) }}" id="back-link">← back without saving</a></p>
+
+{% if plan.errors %}
+<div class="banner error" id="plan-errors"><strong>This mapping can't be saved.</strong>
+  <ul>{% for e in plan.errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  Nothing was saved and nothing was switched.</div>
+{% endif %}
+
+{% if plan.validations %}
+<div class="panel" id="validation">
+  <h2>Checked on {{ platform_labels.get(plan.platform, plan.platform) }}</h2>
+  <table>
+    <tr><th>ID</th><th>Name</th><th>Status</th><th>Check</th></tr>
+    {% for v in plan.validations %}
+    <tr><td>{{ v.entity_id }}</td><td>{{ v.state.name if v.state else "—" }}</td>
+      <td>{{ v.state.raw_status if v.state else "—" }}</td>
+      <td>{% if v.ok %}<span class="tag on">ok</span>{% else %}<span class="tag err">{{ v.outcome.value }}</span> <span class="small">{{ v.detail }}</span>{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+{% if plan.ok %}
+<div class="panel" id="plan">
+  <h2>What happens when you confirm</h2>
+  {% if plan.warning %}<div class="banner warn" id="plan-warning">{{ plan.warning }}</div>{% endif %}
+  {% if plan.changes %}
+  <ul class="plan-lines">
+    {% for line in plan.confirmation_lines() %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  <p class="muted small">Baseline means: triggered entities paused, untriggered entities enabled,
+  applied right after you confirm.{% if plan.dry_run %} In DRY RUN the connector only logs
+  what it would do.{% endif %}</p>
+  {% elif plan.needs_write %}
+  <p>The auth slot or account changes; no entity is switched.</p>
+  {% else %}
+  <p>Nothing changes: this is the mapping already saved.</p>
+  {% endif %}
+  {% if token and plan.needs_write %}
+  <form method="post" action="/campaigns/{{ plan.campaign_ref }}/apply" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button type="submit" id="confirm-apply">Confirm and apply</button>
+  </form>
+  <a class="btn secondary" href="/campaigns/{{ plan.campaign_ref }}">Cancel</a>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

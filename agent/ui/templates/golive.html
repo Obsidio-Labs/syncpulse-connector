@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Go-live checks · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Go-live checks</h1>
+<p class="muted">What should be true before the connector goes live. Going live is done
+  together with Obsidio, during the go-live call. This page has no switch: it only checks.</p>
+<div class="panel" id="golive-local">
+  <h2>From the connector's own records</h2>
+  {% with items = local %}{% include "_checklist_items.html" %}{% endwith %}
+</div>
+<div class="panel" id="golive-platform">
+  <h2>Platform checks</h2>
+  {% if probes is none %}
+  <p class="small muted">Signs in to every mapped account with read-only calls and checks
+    that each login may switch campaigns, not only read them. Nothing is changed or stored;
+    the calls appear in the activity log.</p>
+  {% else %}
+  {% if probes %}
+  {% with items = probes %}{% include "_checklist_items.html" %}{% endwith %}
+  {% else %}
+  <p class="small muted" id="golive-no-targets">Nothing is mapped yet, so there is nothing to
+    check.</p>
+  {% endif %}
+  {% endif %}
+  <form method="post" action="/checklist/go-live/platforms">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" id="golive-run">Run the platform checks</button>
+  </form>
+</div>
+{% endblock %}

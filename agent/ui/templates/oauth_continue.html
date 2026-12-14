@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Finishing sign-in · SyncPulse Connector{% endblock %}
+{# The provider's redirect is cross-site, so the session cookie (SameSite=Strict) did not come
+   with it. This page moves on to a same-site address, where it does. #}
+{% block head %}<meta http-equiv="refresh" content="0;url={{ finish_url }}">{% endblock %}
+{% block content %}
+<div class="center panel">
+  <h1>Finishing the sign-in…</h1>
+  <p class="muted">If nothing happens, click the button.</p>
+  <a class="btn" id="finish-link" href="{{ finish_url }}">Continue</a>
+</div>
+{% endblock %}

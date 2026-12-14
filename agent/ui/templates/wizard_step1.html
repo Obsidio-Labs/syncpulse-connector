@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Setup · Feed key · SyncPulse Connector{% endblock %}
+{% block content %}
+<div class="center panel">
+  <div class="steps">Step 2 of 3: feed key</div>
+  <h1>Paste your feed key</h1>
+  <p class="muted">Obsidio gives you this key when your connector is set up. It looks like
+  <code>obs_feed_…</code>. The connector checks it with the feed
+  (<span class="small">{{ feed_url }}</span>) before saving it in the encrypted store on this
+  machine.</p>
+  {% if error %}<div class="banner error" id="wizard-error">{{ error }}</div>{% endif %}
+  <form method="post" action="/wizard/step1">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="api_key">Feed key</label>
+    {# type=text + .masked (not type=password) so the browser password manager can't
+       autofill the saved admin password over the pasted key. Never pre-filled. #}
+    <input type="text" id="api_key" name="api_key" class="masked" autocomplete="off" autofocus
+           placeholder="obs_feed_…" data-lpignore="true" data-1p-ignore data-bwignore
+           data-form-type="other" spellcheck="false" autocapitalize="off" autocorrect="off">
+    {% if offer_anyway %}
+    <label class="check"><input type="checkbox" name="save_anyway" value="1"> Save the key without
+      checking it (the connector keeps trying to reach the feed and alerts after 5 minutes)</label>
+    {% endif %}
+    <button type="submit">Check and save key</button>
+  </form>
+</div>
+{% endblock %}

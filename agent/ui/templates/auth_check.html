@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Check access · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Check access: {{ platform_label }}</h1>
+<p class="muted">{{ slot.label or "(unlabelled)" }} · slot {{ slot.slot_id }} ·
+  <a href="/auth/{{ slot.slot_id }}">← edit the slot</a> · <a href="/checklist">Setup checklist</a></p>
+<p class="muted small">Read-only: these are list and read calls, nothing on the platform is
+changed. Each call is in the <a href="/activity">activity log</a>.</p>
+
+<div class="panel">
+  <h2>Auth</h2>
+  <div class="banner {% if health_ok %}ok{% else %}error{% endif %} small" id="check-health">
+    {% if health_ok %}Auth valid.{% else %}Auth not usable: {{ health_detail }}{% endif %}</div>
+
+  {% if platform == "meta" %}
+    {% if report %}
+    <p id="meta-name">Token of <strong>{{ report.name or "(no name)" }}</strong>{% if report.user_id %} <span class="muted small">(id {{ report.user_id }})</span>{% endif %}</p>
+    <p class="small">Permissions granted: {% for p in report.granted %}<span class="tag">{{ p }}</span> {% else %}<span class="muted">none</span>{% endfor %}</p>
+    {% if not report.can_read %}
+    <div class="banner error small" id="meta-perm-none">This token has neither <code>ads_read</code> nor
+      <code>ads_management</code>: it can't read or switch campaigns. Generate a new system-user token
+      with those permissions.</div>
+    {% elif not report.can_switch %}
+    <div class="banner warn small" id="meta-perm-warning"><strong>This token can read but not switch
+      campaigns</strong>: it lacks <code>ads_management</code>. Mapping, previews and DRY_RUN work; for
+      live switching, generate a system-user token that includes <code>ads_management</code> and paste
+      it into this slot.</div>
+    {% else %}
+    <div class="banner ok small" id="meta-perm-ok">The token can read and switch campaigns
+      (<code>ads_management</code>).</div>
+    {% endif %}
+    {% elif report_error %}
+    <div class="banner warn small">Could not read the token's permissions: {{ report_error }}</div>
+    {% endif %}
+  {% endif %}
+
+  {% if slot.signed_in_at %}<p class="muted small">Signed in here {{ slot.signed_in_at | ro_time }}{% if slot.oauth_scopes %}; granted {{ slot.oauth_scopes | join(", ") }}{% endif %}.</p>{% endif %}
+</div>
+
+{% if platform == "google_ads" and health_ok %}
+<div class="panel" id="google-roots">
+  <h2>How this sign-in reaches accounts</h2>
+  {% if roots_error %}<div class="banner warn small">{{ roots_error }}</div>{% endif %}
+  {% if roots %}
+  <p class="muted small">Accounts under a <strong>manager</strong> are reached through it: choose that
+  manager. Choose <strong>direct</strong> when the accounts you map are listed as direct accounts.
+  A wrong manager is what makes Google answer <code>USER_PERMISSION_DENIED</code>.</p>
+  <form method="post" action="/auth/{{ slot.slot_id }}/google/manager" id="manager-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <table>
+      <thead><tr><th></th><th>Account</th><th>Kind</th><th>Under it</th></tr></thead>
+      <tbody>
+        <tr><td><input type="radio" name="login_customer_id" value="" id="mgr-direct"{% if not slot.login_customer_id %} checked{% endif %}></td>
+          <td><label class="radio" for="mgr-direct">No manager: reach accounts directly</label></td><td></td><td></td></tr>
+        {% for r in roots %}
+        <tr data-root="{{ r.customer_id }}">
+          <td>{% if r.manager %}<input type="radio" name="login_customer_id" value="{{ r.customer_id }}" id="mgr-{{ r.customer_id }}"{% if slot.login_customer_id == r.customer_id %} checked{% endif %}>{% endif %}</td>
+          <td>{% if r.manager %}<label class="radio" for="mgr-{{ r.customer_id }}">{% endif %}{{ r.name or "(no name)" }} · {{ r.customer_id }}{% if r.manager %}</label>{% endif %}</td>
+          <td>{% if r.error %}<span class="flag">not readable: {{ r.error }}</span>{% elif r.manager %}<span class="tag">manager (MCC)</span>{% else %}<span class="tag">direct account</span>{% endif %}</td>
+          <td class="small muted">{% if r.manager %}{{ r.client_accounts }} client account(s){% if r.sub_managers %}, {{ r.sub_managers }} sub-manager(s){% endif %}{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <button type="submit">Use this</button>
+  </form>
+  <p class="muted small mt8">In use now: {% if slot.login_customer_id %}manager {{ slot.login_customer_id }}{% else %}no manager (direct){% endif %}.</p>
+  {% elif not roots_error %}
+  <p class="muted small">This sign-in reaches no Google Ads account. Sign in with a Google account
+  that has access to them.</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if health_ok %}
+<div class="panel" id="check-accounts">
+  <h2>{% if platform == "meta" %}Ad accounts{% elif platform == "google_ads" %}Client accounts{% else %}Advertisers{% endif %} this auth can map</h2>
+  {% if accounts is none %}
+  {% elif not accounts.ok %}
+  <div class="banner warn small">The list could not be read{% if accounts.code %} ({{ accounts.code }}){% endif %}: {{ accounts.error }}</div>
+  {% elif not accounts.items %}
+  <p class="small muted" id="accounts-empty">{{ accounts.listing.note or "This auth slot sees no accounts." }}
+    {% if platform == "meta" and not accounts.listing.note %}The token works, but Meta lists only the ad accounts assigned to its system user: in Business Settings, open Users → System users → your system user → Add assets (or Assign assets), add the ad account with Manage campaigns (and View performance), then click Refresh.{% endif %}</p>
+  {% else %}
+  <table>
+    <thead><tr><th>Account</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% for a in accounts.items %}
+      <tr data-account="{{ a.account_id }}"{% if not a.selectable %} class="greyed"{% endif %}>
+        <td>{{ a.name or "(no name)" }} · {% if platform == "meta" %}act_{% endif %}{{ a.account_id }}{% if a.currency %} · {{ a.currency }}{% endif %}</td>
+        <td>{{ a.status or "" }}</td>
+        <td class="small muted">{{ a.note or "" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% if accounts.listing.truncated %}<p class="muted small">List cut at the first {{ accounts.items | length }}.</p>{% endif %}
+  {% endif %}
+  <p class="muted small mt8">Choose the account per campaign on the <a href="/campaigns">Campaigns</a>
+  page. <a href="/auth/{{ slot.slot_id }}/check?refresh=1">Refresh</a> (lists are kept 5 minutes).</p>
+</div>
+{% endif %}
+{% endblock %}

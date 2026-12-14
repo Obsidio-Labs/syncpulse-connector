@@ -1,0 +1,35 @@
+
+== Refresh the operating system of syncpulse in customer-proj-1
+
+== Operating system (cos-cloud/cos-stable)
+  running cos-stable-117-18613-164-38 (boot disk syncpulse-connector)
+  newest  cos-stable-121-19000-1-2 (published 2026-12-08)
+  -> a new boot disk from cos-stable-121-19000-1-2
+
+== Connector: wait for open windows, then restart
++ (check open windows on syncpulse-connector over IAP; wait up to 75 min)
+  stop    VM syncpulse-connector
++ gcloud compute instances stop syncpulse-connector --zone=europe-west1-b --project=customer-proj-1
+  create  snapshot syncpulse-pre-update-20261210120000 of syncpulse-data
++ gcloud compute disks snapshot syncpulse-data --zone=europe-west1-b --snapshot-names=syncpulse-pre-update-20261210120000 --labels=app=syncpulse-connector\,install=syncpulse --project=customer-proj-1
+  create  boot disk syncpulse-os-20261210120000 from cos-stable-121-19000-1-2
++ gcloud compute disks create syncpulse-os-20261210120000 --zone=europe-west1-b --image=cos-stable-121-19000-1-2 --image-project=cos-cloud --size=10GB --type=pd-balanced --labels=app=syncpulse-connector\,install=syncpulse\,role=os --project=customer-proj-1
+  label   syncpulse-connector (role=os) so a later run can find it
++ gcloud compute disks add-labels syncpulse-connector --labels=app=syncpulse-connector\,install=syncpulse\,role=os --zone=europe-west1-b --project=customer-proj-1
+  detach  boot disk syncpulse-connector
++ gcloud compute instances detach-disk syncpulse-connector --disk=syncpulse-connector --zone=europe-west1-b --project=customer-proj-1
+  attach  syncpulse-os-20261210120000 as the boot disk
++ gcloud compute instances attach-disk syncpulse-connector --disk=syncpulse-os-20261210120000 --boot --zone=europe-west1-b --project=customer-proj-1
++ gcloud compute instances set-disk-auto-delete syncpulse-connector --disk=syncpulse-os-20261210120000 --auto-delete --zone=europe-west1-b --project=customer-proj-1
+  update  VM syncpulse-connector settings (mode DRY RUN, connector sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, OS cos-stable-121-19000-1-2)
++ gcloud compute instances add-metadata syncpulse-connector --zone=europe-west1-b --metadata-from-file=user-data=<start-up file> --metadata=syncpulse-image=europe-west1-docker.pkg.dev/customer-proj-1/syncpulse-images/syncpulse-connector@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\,syncpulse-mode=dry-run\,syncpulse-os-image=cos-stable-121-19000-1-2\,syncpulse-os-date=2026-12-08\,syncpulse-os-checked=2026-12-10\,cos-update-strategy=update_disabled --project=customer-proj-1
+  start   VM syncpulse-connector
++ gcloud compute instances start syncpulse-connector --zone=europe-west1-b --project=customer-proj-1
++ (wait for /healthz on syncpulse-connector over IAP)
+  delete  the previous boot disk syncpulse-connector (the VM runs on syncpulse-os-20261210120000)
++ gcloud compute disks delete syncpulse-connector --zone=europe-west1-b --quiet --project=customer-proj-1
+
+== Done
+Operating system:   cos-stable-121-19000-1-2 (published 2026-12-08; checked 2026-12-10)
+Mode:               DRY RUN (unchanged; mode.sh changes it)
+A restart signs everyone out of the connector page; sign in again.

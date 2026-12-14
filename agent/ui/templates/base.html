@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SyncPulse Connector{% endblock %}</title>
+  {# The CSP allows no inline script or style. htmx is told not to inject its indicator
+     <style>, never to eval, never to run <script> from a response, to call this site only,
+     and to keep no page snapshots in localStorage. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  {% block head %}{% endblock %}
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/app.js" defer></script>
+</head>
+{# Every htmx request carries the session's CSRF token as a header. #}
+<body hx-headers='{{ {"X-CSRF-Token": csrf_token} | tojson }}'>
+  <header class="topbar">
+    <span class="brand">SyncPulse Connector</span>
+    {% if show_nav | default(false) %}
+    <nav>
+      <a href="/">Dashboard</a>
+      <a href="/checklist">Setup</a>
+      <a href="/campaigns">Campaigns</a>
+      <a href="/reports">Reports</a>
+      <a href="/monitor">Monitor</a>
+      <a href="/activity">Activity</a>
+      <a href="/auth">Auth</a>
+      <a href="/settings">Settings</a>
+      <form method="post" action="/logout" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="linkbtn">Log out</button>
+      </form>
+    </nav>
+    {% endif %}
+  </header>
+  {% if settings.dry_run %}
+  <div class="simbanner" id="dry-run-banner">DRY RUN: simulation only. The connector reads your campaigns but changes nothing (OBSIDIO_DRY_RUN=true).</div>
+  {% endif %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

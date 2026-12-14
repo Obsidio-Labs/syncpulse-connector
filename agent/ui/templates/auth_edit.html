@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}{% if configured %}Edit{% else %}Add{% endif %} auth · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>{% if configured %}Edit{% else %}Add{% endif %} {{ platform_label }} auth</h1>
+<p class="muted">{{ label or "(unlabelled)" }} · slot {{ slot_id }} ·
+  <a href="/auth">← back to auth</a>{% if slot and slot.ready %} ·
+  <a href="/auth/{{ slot_id }}/check" id="check-link">Check access</a>{% endif %}</p>
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+{% if saved %}<div class="banner ok" id="saved-banner">Saved.{% if provider and slot and not slot.ready %}
+  Next: {% if provider == "google" %}sign in with Google{% else %}authorise your TikTok advertisers{% endif %} (below).{% endif %}</div>{% endif %}
+{% if in_use %}<div class="banner warn small">Used by {{ in_use | length }} campaign mapping(s). A
+  change takes effect on the next platform call.</div>{% endif %}
+{% if platform == "google_ads" %}
+<div class="banner warn small" id="devtoken-warning"><strong>Google Ads API access.</strong>
+  {{ developer_token_warning }}</div>
+{% endif %}
+
+{% if provider == "google" %}
+<div class="panel">
+  <h2>Before you start: your own OAuth client</h2>
+  <p class="muted small">The connector signs in with an OAuth client that <strong>you</strong>
+  create in your own Google Cloud project. Obsidio never sees it.</p>
+  <details id="oauth-guide">
+    <summary>How to create the OAuth client (once)</summary>
+    <ol class="muted small list-tight">
+      <li>{% if platform == "google_ads" %}Use <strong>the same Google Cloud project where you
+        applied for Explorer access</strong> (Google grants Google Ads API access to the project
+        that owns the OAuth client). {% endif %}In the Google Cloud console, open
+        <strong>APIs &amp; Services → Library</strong> and
+        enable {% if platform == "google_ads" %}the <strong>Google Ads API</strong>{% else %}the
+        <strong>Display &amp; Video 360 API</strong> and the <strong>DoubleClick Bid Manager
+        API</strong>{% endif %}.</li>
+      <li>Open <strong>Google Auth Platform → Branding / Audience</strong> (the OAuth consent
+        screen). Choose <strong>Internal</strong> if your company uses Google Workspace and only
+        your colleagues will sign in. Otherwise choose <strong>External</strong> and set the
+        publishing status to <strong>In production</strong>: a client left in "Testing" loses
+        its sign-in after 7 days.</li>
+      <li>Open <strong>Clients → Create client</strong>.
+        {% if client_type == "web" %}Choose <strong>Web application</strong> and add this
+        <strong>authorised redirect URI</strong>:
+        {% if redirect_uri %}<code id="redirect-uri">{{ redirect_uri }}</code>{% else %}<span class="flag">{{ redirect_error }}</span>{% endif %}
+        {% else %}Choose <strong>Desktop app</strong>. A Desktop client needs no redirect URI:
+        Google sends you back to this connector at
+        <code id="redirect-uri">{{ redirect_uri }}</code>. If that address does not open from
+        your browser (a tunnel, a remote machine), copy the address you land on and paste it
+        on the next page. For a <strong>Web application</strong> client, the redirect URI
+        to register is shown next to the client type below.{% endif %}</li>
+      <li>Copy the <strong>client ID</strong> and <strong>client secret</strong> into this slot,
+        pick the same client type below, and Save.</li>
+      <li>Click <strong>Sign in with Google</strong> and sign in with a Google account that has
+        access to the {% if platform == "google_ads" %}Google Ads accounts{% else %}DV360
+        advertisers{% endif %}. Keep every permission box ticked.</li>
+    </ol>
+  </details>
+</div>
+{% elif provider == "tiktok" %}
+<div class="panel">
+  <h2>Before you start: your own TikTok developer app</h2>
+  <details id="oauth-guide">
+    <summary>How to set up the developer app (once)</summary>
+    <ol class="muted small list-tight">
+      <li>At TikTok for Business Developers, open <strong>My Apps</strong> and create (or open)
+        your Marketing API app. App review by TikTok can take several days: start early.</li>
+      <li>Request only: <strong>Ads Management &rarr; Campaign</strong> (read campaigns, change
+        their status), <strong>Reporting</strong> (daily figures) and <strong>ad account
+        information</strong> (currency and time zone for the figures).</li>
+      <li>Set the app's <strong>advertiser redirect URL</strong> to
+        <code id="redirect-uri">{{ redirect_uri }}</code>. If TikTok does not accept it or it
+        does not open from your browser, copy the address you land on and paste it on the next
+        page.</li>
+      <li>Copy the <strong>app ID</strong> and <strong>app secret</strong> into this slot and
+        Save, then click <strong>Authorise advertisers</strong>.</li>
+    </ol>
+  </details>
+</div>
+{% endif %}
+
+<div class="panel">
+  {% if provider == "google" %}<h2>1. OAuth client</h2>{% elif provider == "tiktok" %}<h2>1. Developer app</h2>{% endif %}
+  <p class="muted small">Enter <strong>auth only</strong>, no account ID: the account is set per
+  campaign in the mapping. <strong>Secret fields are write-only</strong>: a stored secret is never
+  shown again. Leave a secret field blank to keep the stored value; type a new value to replace
+  it.</p>
+  <form id="cred-form" method="post" action="/auth/{{ slot_id }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% for f in fields %}
+    <label for="{{ f.name }}">{{ f.label }}{% if f.secret %} <span class="muted small">(secret{% if f.stored %}: stored, hidden{% endif %})</span>{% endif %}</label>
+    <div class="field-row">
+      {% if f.choices %}
+      <select id="{{ f.name }}" name="{{ f.name }}">
+        {% for value, text in f.choices %}<option value="{{ value }}"{% if value == f.value %} selected{% endif %}>{{ text }}</option>{% endfor %}
+      </select>
+      {% elif f.secret %}
+      {# Write-only: never pre-filled. type=text + .masked (not type=password) so a
+         browser password manager can't fill the saved admin password into a token field. #}
+      <input type="text" id="{{ f.name }}" name="{{ f.name }}" value=""
+             placeholder="{% if f.stored %}stored: leave blank to keep{% else %}not set{% endif %}"
+             class="masked" autocomplete="off" data-lpignore="true" data-1p-ignore
+             data-bwignore data-form-type="other" spellcheck="false"
+             autocapitalize="off" autocorrect="off">
+      <button type="button" class="secondary reveal" data-target="{{ f.name }}">show typed</button>
+      {% else %}
+      <input type="text" id="{{ f.name }}" name="{{ f.name }}" autocomplete="off"
+             value="{{ f.value }}">
+      {% endif %}
+    </div>
+    {% if f.clearable and f.stored %}
+    <label class="check small"><input type="checkbox" id="clear_{{ f.name }}" name="clear_{{ f.name }}" value="1">
+      Remove the stored value</label>
+    {% endif %}
+    {% if f.help %}<p class="muted small field-help">{{ f.help }}</p>{% endif %}
+    {% if f.name == "client_type" and provider == "google" %}
+    {# Visible before the first save, whatever type is stored. #}
+    <div class="muted small field-help" id="client-type-redirect">
+      <p><strong>Desktop app:</strong> no redirect URI to register.</p>
+      <p><strong>Web application:</strong> register this <strong>authorised redirect
+        URI</strong> on the client in Google Cloud:
+        {% if web_redirect_uri %}<code id="web-redirect-uri">{{ web_redirect_uri }}</code>{% else %}<span class="flag" id="web-redirect-error">{{ web_redirect_error }}</span>{% endif %}</p>
+    </div>
+    {% endif %}
+    {% endfor %}
+    <button type="submit">{% if configured %}Save{% else %}Add{% endif %} auth</button>
+  </form>
+</div>
+
+{% if provider %}
+<div class="panel" id="sign-in-panel">
+  <h2>2. {% if provider == "google" %}Sign in with Google{% else %}Authorise advertisers{% endif %}</h2>
+  {% if slot and slot.signed_in_at %}
+  <p class="small"><span class="tag on">signed in</span> {{ slot.signed_in_at | ro_time }}
+    {% if provider == "tiktok" and slot.advertiser_ids %}· {{ slot.advertiser_ids | length }} advertiser(s) granted{% endif %}</p>
+  {% elif slot and slot.ready %}
+  <p class="small"><span class="tag on">token stored</span> (pasted, not from a sign-in here)</p>
+  {% else %}
+  <p class="small"><span class="tag off">not signed in</span></p>
+  {% endif %}
+  {% if provider == "google" %}
+  <p class="muted small">Google will ask for:</p>
+  <ul class="muted small list-tight">{% for s in scope_labels %}<li>{{ s }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if redirect_error %}<div class="banner error small">{{ redirect_error }}</div>{% endif %}
+  <form method="post" action="/auth/{{ slot_id }}/oauth/start" id="oauth-start-form">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" {% if redirect_error %}disabled{% endif %}>{% if provider == "google" %}Sign in with Google{% else %}Authorise advertisers{% endif %}{% if slot and slot.signed_in_at %} again{% endif %}</button>
+  </form>
+  <p class="muted small mt8">Save the fields above first. The sign-in replaces the stored token
+  only when it succeeds.</p>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Test connection</h2>
+  <p class="muted small">Checks the <strong>auth only</strong> (never an account), with the values
+  typed above; a blank secret field uses the stored value. Nothing is saved.</p>
+  <button class="secondary" hx-post="/auth/{{ slot_id }}/test"
+          hx-include="#cred-form" hx-target="#test-result" hx-swap="innerHTML">Test connection</button>
+  <div id="test-result"></div>
+</div>
+{# The "show typed" buttons are wired by /static/app.js (no inline script). #}
+{% endblock %}

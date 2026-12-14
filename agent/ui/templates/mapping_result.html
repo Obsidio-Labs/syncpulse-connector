@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Mapping · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Mapping {% if result.applied %}applied{% else %}not applied{% endif %}</h1>
+{% if result.applied %}
+<div class="banner ok" id="applied">The {{ platform_labels.get(plan.platform, plan.platform) }}
+  mapping was {% if plan.kind == "delete" %}removed{% else %}saved{% endif %}.</div>
+{% if result.actions %}
+<div class="panel">
+  <h2>Baseline applied</h2>
+  <table>
+    <tr><th>Entity</th><th>Role</th><th>Action</th><th>Outcome</th></tr>
+    {% for a in result.actions %}
+    <tr><td>{{ platform_labels.get(a.key.platform, a.key.platform) }} {{ a.key.account_id }}/{{ a.key.entity_id }}</td>
+      <td>{{ a.role }}</td><td>{{ "enable" if a.desired == "enabled" else "pause" }}</td>
+      <td>{{ a.outcome }}{% if a.code %} {{ a.code }}: {{ a.message }}{% endif %}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+{% else %}
+<div class="banner error" id="not-applied">{{ result.reason }}</div>
+{% endif %}
+<a class="btn" href="/campaigns/{{ plan.campaign_ref if plan else '' }}">Back to the campaign</a>
+<a class="btn secondary" href="/">Dashboard</a>
+{% endblock %}

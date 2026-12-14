@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% block title %}Live Monitor · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Live Monitor</h1>
+<p class="muted small">Windows opening, extending and closing, and every platform action the
+  connector took for them. Newest first; updates every few seconds. Read from the persistent
+  activity log, so it survives a restart; the <a href="/activity">Activity</a> page has the
+  full record, every platform call included.</p>
+<div id="monitor" hx-get="/api/ui/monitor" hx-trigger="every 5s" hx-swap="innerHTML">
+  {% include "_monitor.html" %}
+</div>
+{% endblock %}

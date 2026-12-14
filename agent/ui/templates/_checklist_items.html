@@ -1,0 +1,22 @@
+{# The checklist list markup, shared by /checklist and /checklist/go-live. #}
+<ul class="checklist">
+  {% for item in items %}
+  <li class="ck ck-{{ item.status }}" data-item="{{ item.key }}">
+    <span class="tag ck-tag">{% if item.status == "done" %}done{% elif item.status == "todo" %}to do{% elif item.status == "warn" %}check{% else %}info{% endif %}</span>
+    <strong>{{ item.title }}</strong>
+    {% if item.link %}· <a href="{{ item.link }}">{{ item.link_text }}</a>{% endif %}
+    {% if item.detail %}<div class="muted small">{{ item.detail }}</div>{% endif %}
+    {% if item.sub %}
+    <ul class="checklist sub">
+      {% for s in item.sub %}
+      <li class="ck ck-{{ s.status }}" data-item="{{ s.key }}">
+        <span class="tag ck-tag">{% if s.status == "done" %}done{% elif s.status == "todo" %}to do{% elif s.status == "warn" %}check{% else %}info{% endif %}</span>
+        {{ s.title }}{% if s.link %} · <a href="{{ s.link }}">{{ s.link_text }}</a>{% endif %}
+        {% if s.detail %}<div class="muted small">{{ s.detail }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>

@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% set show_nav = true %}
+{% set w = max_window %}
+{% block title %}Settings · SyncPulse Connector{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+{% if notice %}<div class="banner ok">{{ notice }}</div>{% endif %}
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+
+<div class="panel" id="dry-run">
+  <h2>DRY RUN: {{ "on" if dry_run else "off" }}</h2>
+  {% if dry_run %}
+  <p class="mt0" id="dry-run-on"><strong>The connector is simulating.</strong> It reads your
+    ad platforms and decides exactly what it would do when an ad airs, and writes that to the
+    activity log as “DRY RUN: would …”, but it never switches anything on or off. Your
+    campaigns stay exactly as they are.</p>
+  <p class="small muted">Use DRY RUN to check the mapping: watch a few windows on the
+    dashboard and the activity log and confirm the connector would switch the right campaigns.
+    States shown as <span class="tag sim">simulated</span> are what a campaign would be, not
+    what it is.</p>
+  {% else %}
+  <p class="mt0" id="dry-run-off"><strong>Real changes are on.</strong> When an ad airs, the
+    connector really switches the mapped campaigns on and off in your ad accounts.</p>
+  {% endif %}
+  {% if mode_since %}<p class="small muted" id="mode-since">In this mode since {{ mode_since | ro_time }}
+    (the activity log has a <code>dry_run_changed</code> row for every change).</p>{% endif %}
+  <p class="small muted">This page has no switch for it. Going live is done together with
+    Obsidio during your pilot. <a href="/checklist/go-live" id="settings-golive">Go-live checks</a></p>
+</div>
+
+<div class="panel" id="max-window">
+  <h2>Maximum window length</h2>
+  {% if window_notice %}<div class="banner ok" id="window-notice">{{ window_notice }}</div>{% endif %}
+  {% if window_error %}<div class="banner error" id="window-error">{{ window_error }}</div>{% endif %}
+  <p class="mt0"><strong>Window length is set in SyncPulse.</strong> When an ad airs, Obsidio
+    tells the connector how long the window lasts. This setting is a safety limit on this
+    machine only: a window longer than it is cut short to it.</p>
+  <div class="kv"><span>Active limit</span><span id="max-window-active"><strong>{{ w.minutes }} min</strong>
+    <span class="muted small">(from {{ w.source_label }})</span></span></div>
+  {% if w.stored_ignored %}
+  <p class="small muted" id="max-window-ignored">The value saved here ({{ w.stored }} min) is not
+    active because OBSIDIO_MAX_WINDOW_MINUTES ({{ w.env_minutes }} min) is shorter; the shorter
+    limit always applies.</p>
+  {% endif %}
+  {% if runtime_running %}
+  <form method="post" action="/settings/max-window">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="minutes">New limit, in minutes (1 to 60)</label>
+    <input type="number" id="minutes" name="minutes" min="1" max="60" step="1" inputmode="numeric"
+           value="{{ window_value if window_value is defined and window_value else (w.stored or w.minutes) }}">
+    <button type="submit" id="max-window-save">Save limit</button>
+    {% if w.stored is not none %}<button type="submit" name="clear" value="1" class="secondary" id="max-window-clear" formnovalidate>Use the configured value ({{ w.env_minutes }} min)</button>{% endif %}
+  </form>
+  <p class="small muted">A new limit applies to windows that arrive after you save it.
+    Windows already open keep their end time.</p>
+  {% else %}
+  <p class="small muted">The connector is not running yet; finish the setup first.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h2>Configuration</h2>
+  <p class="muted small mt0">These are local settings (environment variables or
+  <code>.env</code>). The feed can never change them.</p>
+  <div class="kv"><span>Connector version</span><span class="muted">{{ agent_version }}</span></div>
+  <div class="kv"><span>DRY RUN (OBSIDIO_DRY_RUN)</span><span class="muted">{{ "on: simulation only" if dry_run else "off: real changes" }}</span></div>
+  <div class="kv"><span>Feed (OBSIDIO_FEED_URL)</span><span class="muted">{{ feed_url }}</span></div>
+  <div class="kv"><span>Maximum window (OBSIDIO_MAX_WINDOW_MINUTES)</span><span class="muted">{{ w.env_minutes }} min{% if not w.env_set %} (default){% endif %}</span></div>
+  {% if host_os.known %}<div class="kv" id="host-os"><span>Operating system (Google Cloud VM)</span><span class="muted small">{{ host_os.image or "unknown image" }}{% if host_os.image_date %}, published {{ host_os.image_date }}{% endif %}{% if host_os.checked_date %}; last updated or checked {{ host_os.checked_date }}{% endif %}{% if host_os.stale %} <span class="tag warn">run update.sh --os-only</span>{% endif %}</span></div>{% endif %}
+  <div class="kv"><span>Store directory</span><span class="muted small">{{ store_dir }}</span></div>
+  <div class="kv"><span>Feed key</span><span class="muted">{{ masked_key }} <span class="small">({{ key_source }})</span></span></div>
+  <div class="kv"><span>Active UI sessions</span><span class="muted">{{ active_sessions }}</span></div>
+  {% if iap_user %}<div class="kv"><span>Signed in to Google IAP as</span><span class="muted">{{ iap_user }} <span class="small">(shown for your information only; the admin password is what unlocks this page)</span></span></div>{% endif %}
+  <div class="kv"><span>Sessions</span><span class="muted small">end 12 h after login, or after {{ idle_hours }} h without activity (the dashboard's auto-refresh doesn't count)</span></div>
+</div>
+
+<div class="panel" id="network">
+  <h2>Network</h2>
+  <p class="muted small mt0">The only hosts this connector may contact (the egress allowlist).
+    The platform hosts are fixed in the connector's code; the feed host comes from
+    <code>OBSIDIO_FEED_URL</code>. Any other request is refused before it leaves this machine
+    and written to the activity log with the result <code>refused</code>.</p>
+  {% for e in egress.allowlist %}
+  <div class="kv"><span><code>{{ e.host }}</code></span><span class="muted small">{{ e.purpose }} ({{ e.source }})</span></div>
+  {% endfor %}
+  {% if egress.loopback_test_mode %}<p class="small reason warn">Local test-feed mode: the feed URL is loopback http, so loopback addresses are allowed too.</p>{% endif %}
+  {% if not egress.feed_allowed %}<p class="small reason error">The feed URL is refused: it must be https.</p>{% endif %}
+  <div class="kv"><span>DNS backstop (OBSIDIO_EGRESS_DNS_BACKSTOP)</span><span class="muted small">{% if egress.dns_backstop.active %}on{% elif egress.dns_backstop.setting %}on (set, not active in this process){% else %}off: only the backstop is off, the allowlist still applies{% endif %}</span></div>
+</div>
+
+<div class="panel">
+  <h2>Sign out everywhere</h2>
+  <p class="muted small mt0">Ends every UI session, in every browser, including this one. Use it
+    if you think someone else has had access. Changing the password does this too.</p>
+  <form method="post" action="/settings/sign-out-everywhere" class="inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="secondary" id="sign-out-everywhere">Sign out everywhere</button>
+  </form>
+</div>
+
+<div class="panel">
+  <h2>Change admin password</h2>
+  <form method="post" action="/settings/password">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="current">Current password</label>
+    <input type="password" id="current" name="current" autocomplete="current-password">
+    <label for="new">New password (min {{ min_length }})</label>
+    <input type="password" id="new" name="new" autocomplete="new-password">
+    <label for="confirm">Confirm new password</label>
+    <input type="password" id="confirm" name="confirm" autocomplete="new-password">
+    <button type="submit">Change password</button>
+  </form>
+</div>
+{% endblock %}

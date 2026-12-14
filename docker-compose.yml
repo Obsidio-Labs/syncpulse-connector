@@ -1,0 +1,69 @@
+# SyncPulse Connector (SyncPulse Agency Edition, by Obsidio Labs): one-command run on
+# the agency's machine.
+#
+#   docker compose up -d        # start (in the background)
+#   docker compose logs -f      # watch what it's doing
+#   docker compose down         # stop (your data is kept in the volume)
+#
+# Then open http://localhost:8181 in your browser to finish setup.
+# See SETUP.md for the full walkthrough.
+
+services:
+  syncpulse-connector:
+    image: syncpulse-connector:0.1.0
+    container_name: syncpulse-connector
+
+    # Always-on connector: restart on crash and on machine reboot, but stay down once
+    # you deliberately `docker compose down`.
+    restart: unless-stopped
+
+    # ── Reachability (security-preserving) ───────────────────────────────────
+    # Inside the container the UI binds 0.0.0.0 (OBSIDIO_UI_BIND, set in the image)
+    # so this host port-map can reach it. The HOST side is pinned to 127.0.0.1, so
+    # the UI is reachable from THIS machine's browser only, never from your network
+    # or the internet.
+    #
+    # ⚠️  Do NOT change this to "8181:8181" or "0.0.0.0:8181:8181": that would
+    #     expose the connector's setup UI (and the path to your credentials) to your LAN.
+    ports:
+      - "127.0.0.1:8181:8181"
+
+    # ── Persistence (the single most important setting) ──────────────────────
+    # ALL state lives on this one named volume on your machine: the encrypted store
+    # (which holds the feed key and your platform credentials), its salt, the
+    # auto-generated keyfile that decrypts it, the UI admin-password record, the
+    # connector database (connector.db: mappings, windows and their end times, so an
+    # open window still ends on time after a restart) and the single-instance lock.
+    # A `docker compose down && up` (or a container recreate/upgrade) keeps everything:
+    # you never re-enter credentials (there is no passphrase). Back this volume up (see
+    # SETUP.md); losing it (and the keyfile on it) means re-entering everything.
+    volumes:
+      - obsidio-data:/data
+
+    environment:
+      # The Obsidio feed this connector receives windows from. The production default;
+      # change it only if Obsidio tells you to.
+      OBSIDIO_FEED_URL: "https://feed.obsidiolabs.com"
+
+      # DRY RUN is ON by default (nothing set here): the connector reads your campaigns
+      # and logs what it WOULD switch, but changes nothing, and a yellow banner shows in
+      # the UI. Going live is a configuration change made together with Obsidio during
+      # your pilot, after the DRY RUN review (see SETUP.md, section 10). Don't change it
+      # on your own.
+
+      # Persistent store location, on the /data volume above. (UI bind/port are baked
+      # into the image: 0.0.0.0 inside the container, host-mapped to loopback.)
+      OBSIDIO_STORE_DIR: "/data/store"
+
+    # The image already runs under tini (PID 1) for graceful SIGTERM shutdown, so
+    # Docker's own init is not needed here.
+
+volumes:
+  # Pin the volume's real name to exactly `obsidio-data`. Without an explicit `name:`,
+  # Compose prefixes it with the project name (derived from this folder's name), e.g.
+  # `syncpulse-connector-010_obsidio-data`, which would (a) break the backup and
+  # clean-slate commands in docs/docker.md that reference `obsidio-data`,
+  # and (b) make persistence depend on the folder never being renamed/moved. Pinning it
+  # keeps ALL state on one stable, directory-independent volume.
+  obsidio-data:
+    name: obsidio-data
