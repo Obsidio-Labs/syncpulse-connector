@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "syncpulse-connector"
-version = "0.1.0"
+version = "0.1.1"
 description = "SyncPulse Connector (SyncPulse Agency Edition, by Obsidio Labs): self-hosted; reads the Obsidio detection feed (protocol v3) and switches ad-platform entities locally"
 readme = "README.md"
 requires-python = ">=3.12"

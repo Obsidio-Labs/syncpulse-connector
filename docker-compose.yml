@@ -10,7 +10,7 @@
 
 services:
   syncpulse-connector:
-    image: syncpulse-connector:0.1.0
+    image: syncpulse-connector:0.1.1
     container_name: syncpulse-connector
 
     # Always-on connector: restart on crash and on machine reboot, but stay down once

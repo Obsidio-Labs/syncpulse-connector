@@ -46,6 +46,12 @@ logger = logging.getLogger(__name__)
 # service/type bindings deterministic across google-ads library upgrades.
 API_VERSION = "v23"
 
+#: Every Google Ads token refresh goes to this endpoint, the one Google OAuth host on the
+#: egress allowlist (also reached through Private Google Access on the GCP install). The
+#: google-ads library's own default is ``https://accounts.google.com/o/oauth2/token``,
+#: which is NOT allowed, so the credentials are always built here with this URI.
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
+
 # Google Ads campaign.status enum names (CampaignStatusEnum).
 _ENABLED = "ENABLED"
 _PAUSED = "PAUSED"
@@ -715,13 +721,9 @@ class GoogleAdsConnector(Connector):
         return list(customer_service.list_accessible_customers().resource_names)
 
     def _customer_clients_blocking(self, root: str) -> list[dict[str, Any]]:
-        try:
-            from google.ads.googleads.client import GoogleAdsClient
-        except ImportError as exc:
-            raise _map_google_ads_import_error(exc) from exc
         config = self._client_config()
         config["login_customer_id"] = root
-        client = GoogleAdsClient.load_from_dict(config)
+        client = _build_client(config)
         ga_service = client.get_service("GoogleAdsService", version=API_VERSION)
         out: list[dict[str, Any]] = []
         for batch in ga_service.search_stream(customer_id=root, query=CUSTOMER_CLIENT_QUERY):
@@ -1016,16 +1018,44 @@ class GoogleAdsConnector(Connector):
         """Lazily build the real GoogleAdsClient. Imported here so tests need no package."""
         if self._client is not None:
             return self._client
-        try:
-            from google.ads.googleads.client import GoogleAdsClient
-        except ImportError as exc:
-            raise _map_google_ads_import_error(exc) from exc
-        self._client = GoogleAdsClient.load_from_dict(self._client_config())
+        self._client = _build_client(self._client_config())
         return self._client
+
+
+def _build_client(config: dict[str, Any]) -> Any:
+    """Build a real ``GoogleAdsClient`` from a :meth:`GoogleAdsConnector._client_config` dict.
+
+    Equivalent to ``GoogleAdsClient.load_from_dict(config)``, except for the credentials:
+    ``load_from_dict`` gives the library's default token URI (``accounts.google.com``, not
+    on the egress allowlist) and has no setting to change it, so the installed-app
+    credentials are built with the library's own helper and :data:`GOOGLE_TOKEN_URI`.
+    That helper refreshes once at construction, as ``load_from_dict`` does; every later
+    refresh (the gRPC auth plugin) uses the same credentials object, so the same URI.
+    Imported here so tests need no package.
+    """
+    try:
+        from google.ads.googleads import oauth2
+        from google.ads.googleads.client import GoogleAdsClient
+    except ImportError as exc:
+        raise _map_google_ads_import_error(exc) from exc
+    credentials = oauth2.get_installed_app_credentials(
+        config["client_id"],
+        config["client_secret"],
+        config["refresh_token"],
+        token_uri=GOOGLE_TOKEN_URI,
+    )
+    return GoogleAdsClient(
+        credentials=credentials,
+        developer_token=config["developer_token"],
+        login_customer_id=config.get("login_customer_id"),
+        use_proto_plus=config["use_proto_plus"],
+        use_cloud_org_for_api_access=config.get("use_cloud_org_for_api_access"),
+    )
 
 
 __all__ = [
     "AccessRoot",
+    "GOOGLE_TOKEN_URI",
     "build_metrics_query",
     "GoogleAdsConnector",
     "developer_token_hint",

@@ -215,6 +215,10 @@ platform host. The feed host is the only entry that comes from configuration.
    Settings → **Network** shows the active list; `tests/test_egress.py` (including
    `test_no_code_in_agent_creates_a_client_outside_the_factory` and
    `test_meta_paging_next_to_a_foreign_host_is_refused_and_the_token_never_sent`).
+   The token refresh made inside the Google Ads library is pointed at `oauth2.googleapis.com`
+   by the connector (the library's own default is another Google host, outside the list), and
+   every endpoint a platform library defaults to is checked against the list. **Check:**
+   `tests/test_library_endpoints.py`.
 2. **In your Google Cloud network.** The install's firewall policy lets the VM open https
    connections only to the feed, `graph.facebook.com` and `business-api.tiktok.com` (by name),
    and to Google's private API address block (`199.36.153.8/30`, Private Google Access) for the
